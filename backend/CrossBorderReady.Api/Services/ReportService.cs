@@ -27,7 +27,8 @@ public class ReportService : IReportService
             using var cmd = connection.CreateCommand();
             cmd.CommandText = @"
                 SELECT ReportId, ShipmentId, InvoiceName, GeneratedDateTime, Route, Status, IssuesCount, 
-                       ReadinessScore, Seller, Buyer, LineItems, DetectedIssuesJson, SuggestedCorrectionsJson
+                       ReadinessScore, Seller, Buyer, LineItems, DetectedIssuesJson, SuggestedCorrectionsJson,
+                       AuditRecordsJson, SubmittedAt
                 FROM ValidationReports
                 ORDER BY GeneratedDateTime DESC;
             ";
@@ -35,11 +36,19 @@ public class ReportService : IReportService
             using var reader = cmd.ExecuteReader();
             while (reader.Read())
             {
-                var issuesJson = reader.GetString(11);
-                var corrJson = reader.GetString(12);
+                var issuesJson = reader.IsDBNull(11) ? "[]" : reader.GetString(11);
+                var corrJson = reader.IsDBNull(12) ? "[]" : reader.GetString(12);
+                var auditJson = reader.IsDBNull(13) ? "[]" : reader.GetString(13);
+                var subRef = reader.IsDBNull(14) ? null : reader.GetString(14);
 
                 var detectedIssues = JsonSerializer.Deserialize<List<string>>(issuesJson) ?? new List<string>();
                 var suggestedCorrections = JsonSerializer.Deserialize<List<string>>(corrJson) ?? new List<string>();
+                List<AuditRecordDto>? auditRecords = null;
+                try
+                {
+                    auditRecords = JsonSerializer.Deserialize<List<AuditRecordDto>>(auditJson);
+                }
+                catch { }
 
                 _reports.Add(new ReportItemDto(
                     Id: reader.GetString(0),
@@ -58,7 +67,9 @@ public class ReportService : IReportService
                     Warnings: reader.GetInt32(6),
                     PassedChecks: 14,
                     DetectedIssues: detectedIssues,
-                    SuggestedCorrections: suggestedCorrections
+                    SuggestedCorrections: suggestedCorrections,
+                    AuditRecords: auditRecords,
+                    SubmissionReference: subRef
                 ));
             }
 
@@ -84,11 +95,11 @@ public class ReportService : IReportService
                 INSERT OR REPLACE INTO ValidationReports (
                     ReportId, ShipmentId, InvoiceName, GeneratedDateTime, Route, Status, 
                     IssuesCount, ReadinessScore, Seller, Buyer, LineItems, 
-                    DetectedIssuesJson, SuggestedCorrectionsJson
+                    DetectedIssuesJson, SuggestedCorrectionsJson, AuditRecordsJson, SubmittedAt
                 ) VALUES (
                     @ReportId, @ShipmentId, @InvoiceName, @GeneratedDateTime, @Route, @Status,
                     @IssuesCount, @ReadinessScore, @Seller, @Buyer, @LineItems,
-                    @DetectedIssuesJson, @SuggestedCorrectionsJson
+                    @DetectedIssuesJson, @SuggestedCorrectionsJson, @AuditRecordsJson, @SubmittedAt
                 );
             ";
 
@@ -105,6 +116,8 @@ public class ReportService : IReportService
             cmd.Parameters.AddWithValue("@LineItems", report.LineItems);
             cmd.Parameters.AddWithValue("@DetectedIssuesJson", JsonSerializer.Serialize(report.DetectedIssues));
             cmd.Parameters.AddWithValue("@SuggestedCorrectionsJson", JsonSerializer.Serialize(report.SuggestedCorrections));
+            cmd.Parameters.AddWithValue("@AuditRecordsJson", JsonSerializer.Serialize(report.AuditRecords ?? new List<AuditRecordDto>()));
+            cmd.Parameters.AddWithValue("@SubmittedAt", (object?)report.SubmissionReference ?? DBNull.Value);
 
             cmd.ExecuteNonQuery();
             _logger.LogInformation("Persisted report {ReportId} to SQLite.", report.ReportId);

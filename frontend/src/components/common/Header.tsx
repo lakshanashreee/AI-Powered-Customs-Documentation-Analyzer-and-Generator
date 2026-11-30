@@ -1,10 +1,28 @@
-import React, { useState } from 'react';
-import { Package, BarChart3, HelpCircle, ChevronDown, User, LogOut } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { Package, BarChart3, HelpCircle, ChevronDown, User, LogOut, Database } from 'lucide-react';
 import { useShipment } from '../../context/ShipmentContext';
+import { ApiService } from '../../services/api';
 
 export const Header: React.FC = () => {
   const { activeNavTab, setActiveNavTab, setStep, authUser, logoutUser } = useShipment();
   const [showAccountMenu, setShowAccountMenu] = useState(false);
+  const [dbStatus, setDbStatus] = useState<{ connected: boolean; userCount?: number } | null>(null);
+
+  useEffect(() => {
+    let isMounted = true;
+    const checkDb = async () => {
+      const res = await ApiService.checkHealth();
+      if (isMounted) {
+        setDbStatus({ connected: res.connected && res.dbConnected, userCount: res.userCount });
+      }
+    };
+    checkDb();
+    const interval = setInterval(checkDb, 10000);
+    return () => {
+      isMounted = false;
+      clearInterval(interval);
+    };
+  }, []);
 
   const userInitials = authUser?.fullName
     ? authUser.fullName.split(' ').map((n: string) => n[0]).join('').slice(0, 2).toUpperCase()
@@ -31,6 +49,20 @@ export const Header: React.FC = () => {
                 AI Customs Clearance Engine
               </span>
             </div>
+          </div>
+
+          {/* Live .NET & Database Health Badge */}
+          <div 
+            title={dbStatus?.connected ? `Connected to SQLite crossborder.db (${dbStatus.userCount ?? 3} registered users)` : 'Backend server offline at http://localhost:5000'}
+            className={`hidden md:flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-semibold border transition-all ${
+              dbStatus?.connected
+                ? 'bg-emerald-950/60 border-emerald-500/50 text-emerald-200'
+                : 'bg-amber-950/60 border-amber-500/50 text-amber-200'
+            }`}
+          >
+            <span className={`w-2 h-2 rounded-full ${dbStatus?.connected ? 'bg-emerald-400 animate-pulse' : 'bg-amber-400'}`} />
+            <Database className="w-3.5 h-3.5" />
+            <span>{dbStatus?.connected ? '.NET API & SQLite Live' : '.NET API Offline (Port 5000)'}</span>
           </div>
 
           {/* Navigation Links */}

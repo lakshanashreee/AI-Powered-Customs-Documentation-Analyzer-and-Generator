@@ -17,7 +17,9 @@ public record ReportItemDto(
     int Warnings,
     int PassedChecks,
     List<string> DetectedIssues,
-    List<string> SuggestedCorrections
+    List<string> SuggestedCorrections,
+    List<AuditRecordDto>? AuditRecords = null,
+    string? SubmissionReference = null
 );
 
 public record ReportQueryFilter(

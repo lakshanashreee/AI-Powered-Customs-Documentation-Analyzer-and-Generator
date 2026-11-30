@@ -4,17 +4,72 @@ using Microsoft.Data.Sqlite;
 
 namespace CrossBorderReady.Api.Data;
 
+public record DbStatusResult(
+    bool Connected,
+    string Path,
+    int UserCount,
+    int ReportsCount,
+    List<string> Tables,
+    string? ErrorMessage
+);
+
 public static class DatabaseInitializer
 {
-    private static readonly string DbDirectory = Path.Combine(AppContext.BaseDirectory, "Data");
-    private static readonly string DbPath = Path.Combine(DbDirectory, "crossborder.db");
-    public static string ConnectionString => $"Data Source={DbPath}";
+    private static readonly string ResolvedDbPath = ResolveDbPath();
+    public static string DbPath => ResolvedDbPath;
+    public static string ConnectionString => $"Data Source={ResolvedDbPath}";
+
+    private static string ResolveDbPath()
+    {
+        // 1. Explicit environment variable if specified
+        var envPath = Environment.GetEnvironmentVariable("CROSSBORDER_DB_PATH");
+        if (!string.IsNullOrWhiteSpace(envPath)) return envPath;
+
+        // 2. Check if running inside project source directory (backend/CrossBorderReady.Api)
+        var currentDir = Directory.GetCurrentDirectory();
+        if (File.Exists(Path.Combine(currentDir, "CrossBorderReady.Api.csproj")))
+        {
+            var projectData = Path.Combine(currentDir, "Data");
+            if (!Directory.Exists(projectData)) Directory.CreateDirectory(projectData);
+            return Path.Combine(projectData, "crossborder.db");
+        }
+
+        // 3. If running from repository root (d:\AI-Powered-Customs-Documentation-Analyzer-and-Generator)
+        var rootBackendData = Path.Combine(currentDir, "backend", "CrossBorderReady.Api", "Data");
+        if (Directory.Exists(Path.Combine(currentDir, "backend", "CrossBorderReady.Api")))
+        {
+            if (!Directory.Exists(rootBackendData)) Directory.CreateDirectory(rootBackendData);
+            return Path.Combine(rootBackendData, "crossborder.db");
+        }
+
+        // 4. If running from bin/Debug/net10.0, step up to project source Data folder
+        try
+        {
+            var stepUp = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "Data"));
+            var stepUpProject = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", ".."));
+            if (File.Exists(Path.Combine(stepUpProject, "CrossBorderReady.Api.csproj")))
+            {
+                if (!Directory.Exists(stepUp)) Directory.CreateDirectory(stepUp);
+                return Path.Combine(stepUp, "crossborder.db");
+            }
+        }
+        catch
+        {
+            // Ignore path resolution error and fall back
+        }
+
+        // 5. Stable Fallback: AppContext BaseDirectory Data folder
+        var baseDataDir = Path.Combine(AppContext.BaseDirectory, "Data");
+        if (!Directory.Exists(baseDataDir)) Directory.CreateDirectory(baseDataDir);
+        return Path.Combine(baseDataDir, "crossborder.db");
+    }
 
     public static void Initialize()
     {
-        if (!Directory.Exists(DbDirectory))
+        var dir = Path.GetDirectoryName(ResolvedDbPath);
+        if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))
         {
-            Directory.CreateDirectory(DbDirectory);
+            Directory.CreateDirectory(dir);
         }
 
         using var connection = new SqliteConnection(ConnectionString);
@@ -22,6 +77,9 @@ public static class DatabaseInitializer
 
         using var command = connection.CreateCommand();
         command.CommandText = @"
+            PRAGMA journal_mode = WAL;
+            PRAGMA foreign_keys = ON;
+
             CREATE TABLE IF NOT EXISTS Users (
                 Id TEXT PRIMARY KEY,
                 Email TEXT UNIQUE NOT NULL,
@@ -61,29 +119,75 @@ public static class DatabaseInitializer
                 Seller TEXT NOT NULL,
                 Buyer TEXT NOT NULL,
                 LineItems TEXT NOT NULL,
-                DetectedIssuesJson TEXT NOT NULL,
-                SuggestedCorrectionsJson TEXT NOT NULL
+                RawExtractedFieldsJson TEXT DEFAULT '{}',
+                DetectedIssuesJson TEXT NOT NULL DEFAULT '[]',
+                SuggestedCorrectionsJson TEXT NOT NULL DEFAULT '[]',
+                AuditRecordsJson TEXT DEFAULT '[]',
+                SubmittedAt TEXT
+            );
+
+            CREATE TABLE IF NOT EXISTS FaqItems (
+                Id TEXT PRIMARY KEY,
+                Category TEXT NOT NULL,
+                Question TEXT NOT NULL,
+                Answer TEXT NOT NULL,
+                SortOrder INTEGER NOT NULL DEFAULT 0
             );
         ";
         command.ExecuteNonQuery();
 
         SeedUsers(connection);
         SeedShipperProfile(connection);
+        SeedFaqs(connection);
+    }
+
+    public static DbStatusResult TestConnection()
+    {
+        try
+        {
+            using var connection = new SqliteConnection(ConnectionString);
+            connection.Open();
+
+            using var cmd = connection.CreateCommand();
+            cmd.CommandText = "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%';";
+            var tables = new List<string>();
+            using (var reader = cmd.ExecuteReader())
+            {
+                while (reader.Read())
+                {
+                    tables.Add(reader.GetString(0));
+                }
+            }
+
+            using var userCountCmd = connection.CreateCommand();
+            userCountCmd.CommandText = "SELECT COUNT(*) FROM Users;";
+            var userCount = Convert.ToInt32(userCountCmd.ExecuteScalar() ?? 0);
+
+            using var reportCountCmd = connection.CreateCommand();
+            reportCountCmd.CommandText = "SELECT COUNT(*) FROM ValidationReports;";
+            var reportsCount = Convert.ToInt32(reportCountCmd.ExecuteScalar() ?? 0);
+
+            return new DbStatusResult(true, ResolvedDbPath, userCount, reportsCount, tables, null);
+        }
+        catch (Exception ex)
+        {
+            return new DbStatusResult(false, ResolvedDbPath, 0, 0, new List<string>(), ex.Message);
+        }
     }
 
     private static void SeedUsers(SqliteConnection connection)
     {
         var usersToSeed = new[]
         {
-            ("user-1", "priya.sharma@meridiantrade.co.uk", "Priya@2026!", "Priya Sharma", "Logistics Manager", "Shipper & Logistics Lead"),
+            ("user-1", "user@customs-ready.com", "User@2026!", "Customs Shipper Lead", "Logistics Manager", "Shipper & Logistics Lead"),
             ("user-2", "admin@ups.com", "Admin@Customs2026!", "Admin Officer", "Global Customs Admin", "Compliance Administrator"),
-            ("user-3", "broker@ups.com", "Broker@2026!", "Broker@2026!", "Licensed Customs Broker", "Brokerage Operations")
+            ("user-3", "broker@ups.com", "Broker@2026!", "Licensed Customs Broker", "Brokerage Operations", "Authorized Customs Broker")
         };
 
         foreach (var (id, email, password, fullName, role, jobTitle) in usersToSeed)
         {
             using var checkCmd = connection.CreateCommand();
-            checkCmd.CommandText = "SELECT COUNT(*) FROM Users WHERE Email = @Email";
+            checkCmd.CommandText = "SELECT COUNT(*) FROM Users WHERE LOWER(Email) = LOWER(@Email)";
             checkCmd.Parameters.AddWithValue("@Email", email);
             var exists = (long)(checkCmd.ExecuteScalar() ?? 0) > 0;
 
@@ -111,7 +215,7 @@ public static class DatabaseInitializer
     private static void SeedShipperProfile(SqliteConnection connection)
     {
         using var checkCmd = connection.CreateCommand();
-        checkCmd.CommandText = "SELECT COUNT(*) FROM ShipperProfiles WHERE Id = 'priya-profile'";
+        checkCmd.CommandText = "SELECT COUNT(*) FROM ShipperProfiles;";
         var exists = (long)(checkCmd.ExecuteScalar() ?? 0) > 0;
 
         if (!exists)
@@ -119,9 +223,44 @@ public static class DatabaseInitializer
             using var insertCmd = connection.CreateCommand();
             insertCmd.CommandText = @"
                 INSERT INTO ShipperProfiles (Id, CompanyName, UpsAccountNumber, CompanyAddress, Country, EoriNumber, Ein, IecGstNumber, DefaultShipperName, DefaultShipperContact, DefaultCurrency, DefaultIncoterms, DefaultCountryOfOrigin)
-                VALUES ('priya-profile', 'Meridian Trade Ltd.', 'M8R421', '18 Harbour Way, London E14 2AB', 'United Kingdom', 'GB123456789000', 'Not applicable', 'Not applicable', 'Meridian Trade Ltd.', 'Priya Sharma · +44 20 7946 0285', 'GBP — British Pound', 'DAP — Delivered at Place', 'United Kingdom');
+                VALUES ('default-profile', '', '', '', '', '', '', '', '', '', 'USD', 'FOB', '');
             ";
             insertCmd.ExecuteNonQuery();
+        }
+    }
+
+    private static void SeedFaqs(SqliteConnection connection)
+    {
+        var faqs = new[]
+        {
+            ("faq-1", "Getting Started", "How do I get started with CrossBorder Ready?", "Upload your commercial invoice in any format (photos, scans, PDF, CSV, Excel, or text files). The AI extracts all particulars and checks customs compliance.", 1),
+            ("faq-2", "Document Uploads", "Which file formats are supported?", "We support all unstructured formats: smartphone photos, handwritten chits, scanned PDFs, Excel (.xlsx/.csv), and plain text manifests without any fixed templates.", 2),
+            ("faq-3", "AI Validation", "How does AI validation work?", "PaddleOCR extracts every visible line item and entity, then Qwen AI checks whether the data meets international trade clearance criteria (WCO Harmonized System codes, valid declared amounts, and verified packaging weights).", 3),
+            ("faq-4", "Customs Documentation", "Why was my invoice flagged for HS code?", "Most supplier invoices omit statutory 6-digit Harmonized Tariff Schedule (HTS) codes. Customs requires this code to calculate ad-valorem duty and excise. Qwen AI recommends the code and lets you accept it in one click.", 4),
+            ("faq-5", "Reports & Submission", "When are reports saved?", "Reports start at 0. Only upon completing Review & Fix and clicking 'Submit for Customs Clearance' is an official clearance certificate recorded in the SQLite database.", 5)
+        };
+
+        foreach (var (id, cat, q, a, order) in faqs)
+        {
+            using var checkCmd = connection.CreateCommand();
+            checkCmd.CommandText = "SELECT COUNT(*) FROM FaqItems WHERE Id = @Id";
+            checkCmd.Parameters.AddWithValue("@Id", id);
+            var exists = (long)(checkCmd.ExecuteScalar() ?? 0) > 0;
+
+            if (!exists)
+            {
+                using var ins = connection.CreateCommand();
+                ins.CommandText = @"
+                    INSERT INTO FaqItems (Id, Category, Question, Answer, SortOrder)
+                    VALUES (@Id, @Cat, @Q, @A, @Order);
+                ";
+                ins.Parameters.AddWithValue("@Id", id);
+                ins.Parameters.AddWithValue("@Cat", cat);
+                ins.Parameters.AddWithValue("@Q", q);
+                ins.Parameters.AddWithValue("@A", a);
+                ins.Parameters.AddWithValue("@Order", order);
+                ins.ExecuteNonQuery();
+            }
         }
     }
 
@@ -153,4 +292,3 @@ public static class DatabaseInitializer
         return CryptographicOperations.FixedTimeEquals(hashBytes, Convert.FromBase64String(storedHash));
     }
 }
-

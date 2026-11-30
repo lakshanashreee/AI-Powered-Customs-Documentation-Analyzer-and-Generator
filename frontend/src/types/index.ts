@@ -92,6 +92,15 @@ export interface AuditRecord {
   note?: string;
 }
 
+export interface ExtractedCustomsField {
+  key: string;
+  normalizedLabel: string;
+  value: string;
+  category: 'Identification' | 'Parties' | 'Financial' | 'Logistics' | 'Compliance' | 'Custom';
+  confidence: number;
+  isCustomsCritical: boolean;
+}
+
 /**
  * Contracts for PaddleOCR and Qwen LLM Integration
  */
@@ -116,7 +125,12 @@ export interface PaddleOcrResult {
     totalAmount: number;
     currency: string;
     grossWeightKg?: number;
+    totalQuantity?: number;
+    lineItemDescription?: string;
     hsCode?: string;
+    allFields?: Record<string, string>;
+    structuredFields?: ExtractedCustomsField[];
+    tabularRows?: Array<Record<string, string>>;
   };
   rawConfidence: number;
   processingTimeMs: number;
@@ -158,5 +172,7 @@ export interface ReportItem {
   passedChecks: number;
   detectedIssues: string[];
   suggestedCorrections: string[];
+  auditRecords?: AuditRecord[];
+  submissionReference?: string;
 }
 

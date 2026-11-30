@@ -8,6 +8,9 @@ DatabaseInitializer.Initialize();
 
 var builder = WebApplication.CreateBuilder(args);
 
+// Explicitly bind to port 5000 on localhost
+builder.WebHost.UseUrls("http://localhost:5000");
+
 // ==========================================
 // 1. Dependency Injection Configuration
 // ==========================================
@@ -58,17 +61,56 @@ app.UseCors("AllowReactApp");
 // 3. API Endpoints
 // ==========================================
 
-// --- Group: Health Check ---
-app.MapGet("/api/health", () => Results.Ok(new
+// --- Group: Health Check & SQLite Live Verification ---
+app.MapGet("/api/health", () =>
 {
-    Status = "Healthy",
-    Service = "UPS CrossBorder Ready .NET 10 API",
-    Timestamp = DateTime.UtcNow,
-    Database = "SQLite (crossborder.db)",
-    Features = new[] { "PaddleOCR Ingestion", "Qwen-2.5 Discrepancy Reasoning", "Customs Tariff Validation Engine", "SQLite Auth" }
-}))
+    var dbStatus = DatabaseInitializer.TestConnection();
+    return Results.Ok(new
+    {
+        Status = dbStatus.Connected ? "Healthy" : "Degraded",
+        Service = "UPS CrossBorder Ready .NET 10 API",
+        Timestamp = DateTime.UtcNow,
+        Port = 5000,
+        Database = new
+        {
+            Type = "SQLite (crossborder.db)",
+            Connected = dbStatus.Connected,
+            Path = dbStatus.Path,
+            UserCount = dbStatus.UserCount,
+            ReportsCount = dbStatus.ReportsCount,
+            Tables = dbStatus.Tables,
+            Error = dbStatus.ErrorMessage
+        },
+        Features = new[] { "PaddleOCR Ingestion", "Qwen-2.5 Discrepancy Reasoning", "Customs Tariff Validation Engine", "SQLite Auth" }
+    });
+})
 .WithName("HealthCheck")
 .WithTags("System");
+
+// --- Group: Help FAQs (SQLite Database) ---
+app.MapGet("/api/help/faqs", async () =>
+{
+    var faqs = new List<object>();
+    using var conn = new Microsoft.Data.Sqlite.SqliteConnection(DatabaseInitializer.ConnectionString);
+    await conn.OpenAsync();
+    using var cmd = conn.CreateCommand();
+    cmd.CommandText = "SELECT Id, Category, Question, Answer, SortOrder FROM FaqItems ORDER BY SortOrder ASC;";
+    using var reader = await cmd.ExecuteReaderAsync();
+    while (await reader.ReadAsync())
+    {
+        faqs.Add(new
+        {
+            id = reader.GetString(0),
+            category = reader.GetString(1),
+            question = reader.GetString(2),
+            answer = reader.GetString(3),
+            sortOrder = reader.GetInt32(4)
+        });
+    }
+    return Results.Ok(faqs);
+})
+.WithName("GetFaqs")
+.WithTags("Help");
 
 // --- Group: Authentication (SQLite Database) ---
 app.MapPost("/api/auth/login", async ([FromBody] LoginRequest request, IAuthService authService) =>
@@ -114,9 +156,14 @@ app.MapPost("/api/ocr/extract", async (
 app.MapPost("/api/qwen/analyze", async (
     [FromBody] ShipmentDetailsDto shipment,
     IQwenReasoningService qwenService,
+    IShipmentService shipmentService,
     CancellationToken ct) =>
 {
-    var analysis = await qwenService.AnalyzeComplianceAsync(shipment, null, ct);
+    await shipmentService.SaveShipmentDetailsAsync(shipment);
+    var docs = await shipmentService.GetUploadedDocumentsAsync(shipment.ShipmentNumber);
+    var lastDoc = docs.LastOrDefault();
+
+    var analysis = await qwenService.AnalyzeComplianceAsync(shipment, lastDoc?.ExtractedFields, ct);
     return Results.Ok(analysis);
 })
 .WithName("RunQwenComplianceAnalysis")
@@ -219,14 +266,6 @@ app.MapGet("/api/reports", async (
 .WithName("GetReports")
 .WithTags("Reports");
 
-app.MapGet("/api/reports/{id}", async (string id, IReportService reportService) =>
-{
-    var report = await reportService.GetReportByIdAsync(id);
-    return report != null ? Results.Ok(report) : Results.NotFound(new { Message = $"Report {id} not found." });
-})
-.WithName("GetReportDetails")
-.WithTags("Reports");
-
 app.MapGet("/api/reports/export/csv", async (
     [FromQuery] string? search,
     IReportService reportService) =>
@@ -238,6 +277,25 @@ app.MapGet("/api/reports/export/csv", async (
 .WithName("ExportReportsCsv")
 .WithTags("Reports");
 
+app.MapGet("/api/reports/export.csv", async (
+    [FromQuery] string? search,
+    IReportService reportService) =>
+{
+    var filter = new ReportQueryFilter(SearchQuery: search);
+    var csv = await reportService.ExportReportsCsvAsync(filter);
+    return Results.File(System.Text.Encoding.UTF8.GetBytes(csv), "text/csv", "UPS_Customs_Reports.csv");
+})
+.WithName("ExportReportsCsvFile")
+.WithTags("Reports");
+
+app.MapGet("/api/reports/{id}", async (string id, IReportService reportService) =>
+{
+    var report = await reportService.GetReportByIdAsync(id);
+    return report != null ? Results.Ok(report) : Results.NotFound(new { Message = $"Report {id} not found." });
+})
+.WithName("GetReportDetails")
+.WithTags("Reports");
+
 // --- Group: Account Profile & Preferences ---
 app.MapGet("/api/account/profile", async (IAccountService accountService) =>
 {
@@ -247,10 +305,23 @@ app.MapGet("/api/account/profile", async (IAccountService accountService) =>
 .WithName("GetAccountProfile")
 .WithTags("Account");
 
-app.MapPut("/api/account/profile", async ([FromBody] AccountProfileDto updated, IAccountService accountService) =>
+app.MapPut("/api/account/profile", async (HttpContext context, IAccountService accountService) =>
 {
-    var profile = await accountService.UpdateProfileAsync(updated);
-    return Results.Ok(profile);
+    try
+    {
+        using var reader = new StreamReader(context.Request.Body);
+        var body = await reader.ReadToEndAsync();
+        var options = new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true };
+        var updated = string.IsNullOrWhiteSpace(body)
+            ? new AccountProfileDto()
+            : System.Text.Json.JsonSerializer.Deserialize<AccountProfileDto>(body, options) ?? new AccountProfileDto();
+        var profile = await accountService.UpdateProfileAsync(updated);
+        return Results.Ok(profile);
+    }
+    catch (Exception ex)
+    {
+        return Results.BadRequest(new { error = ex.Message });
+    }
 })
 .WithName("UpdateAccountProfile")
 .WithTags("Account");

@@ -1,0 +1,7 @@
+Invoice Number: INV-7711
+Date: 2026-11-29
+Product Description: Industrial Hydraulic Valve Components
+Quantity: 150 Units
+Total Amount: 7500.00 USD
+Gross Weight: 85.0 kg
+HS Code: 8481.20

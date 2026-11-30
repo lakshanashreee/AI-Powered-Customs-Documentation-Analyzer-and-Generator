@@ -14,7 +14,8 @@ public record ShipmentDetailsDto(
     string DestinationCountry,
     string? InvoiceNumber,
     string? Seller,
-    string? Buyer
+    string? Buyer,
+    Dictionary<string, string>? AdditionalCustomsData = null
 );
 
 public record ValidationIssueDto(
@@ -48,21 +49,33 @@ public record BoundingBoxDto(
     string Severity
 );
 
+public record ExtractedCustomsFieldDto(
+    string Key,
+    string NormalizedLabel,
+    string Value,
+    string Category, // "Identification" | "Parties" | "Financial" | "Logistics" | "Compliance" | "Custom"
+    double Confidence,
+    bool IsCustomsCritical
+);
+
 public record ExtractedInvoiceDataDto(
     string InvoiceNumber,
     string InvoiceDate,
-    string SellerName,
-    string SellerAddress,
-    string BuyerName,
-    string BuyerAddress,
+    string? SellerName,
+    string? SellerAddress,
+    string? BuyerName,
+    string? BuyerAddress,
     string Currency,
     decimal Subtotal,
     decimal TotalAmount,
     decimal GrossWeightKg,
     int TotalQuantity,
-    string LineItemDescription,
+    string? LineItemDescription,
     string? HsCode,
-    List<BoundingBoxDto> BoundingBoxes
+    List<BoundingBoxDto> BoundingBoxes,
+    Dictionary<string, string>? AllFields = null,
+    List<ExtractedCustomsFieldDto>? StructuredFields = null,
+    List<Dictionary<string, string>>? TabularRows = null
 );
 
 public record PaddleOcrExtractionResponse(

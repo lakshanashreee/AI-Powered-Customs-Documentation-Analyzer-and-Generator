@@ -9,6 +9,7 @@ import { GeneratedReportsView } from './components/reports/GeneratedReportsView'
 import { HelpSupportView } from './components/help/HelpSupportView';
 import { AccountProfileView } from './components/account/AccountProfileView';
 import { LoginPage } from './components/auth/LoginPage';
+import { FloatingAiChatWidget } from './components/common/FloatingAiChatWidget';
 import { useShipment } from './context/ShipmentContext';
 
 export const AppContent: React.FC = () => {
@@ -69,6 +70,9 @@ export const AppContent: React.FC = () => {
           </div>
         </div>
       </footer>
+
+      {/* Global Floating AI Customs Copilot */}
+      <FloatingAiChatWidget />
     </div>
   );
 };

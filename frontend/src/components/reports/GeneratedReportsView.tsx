@@ -647,6 +647,36 @@ export const GeneratedReportsView: React.FC = () => {
                     ))}
                   </div>
                 </div>
+
+                {selectedReport.auditRecords && selectedReport.auditRecords.length > 0 && (
+                  <div className="space-y-2.5">
+                    <h3 className="text-xs font-bold text-gray-500 uppercase tracking-wider">
+                      Audit Trail & Corrections Applied
+                    </h3>
+                    <div className="space-y-2">
+                      {selectedReport.auditRecords.map((rec, idx) => (
+                        <div key={idx} className="p-2.5 rounded-xl bg-gray-50 border border-gray-200 text-xs space-y-1">
+                          <div className="flex items-center justify-between">
+                            <span className="font-bold text-gray-900">{rec.field}</span>
+                            <span className="text-[10px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
+                              ✓ {rec.status}
+                            </span>
+                          </div>
+                          <div className="text-[11px] text-gray-600 flex items-center gap-1.5">
+                            <span className="line-through text-gray-400">{rec.original}</span>
+                            <span>→</span>
+                            <span className="font-semibold text-emerald-800">{rec.corrected}</span>
+                          </div>
+                          {rec.note && (
+                            <p className="text-[10px] text-amber-800 bg-amber-50/70 p-1 rounded border border-amber-200 mt-1">
+                              Note: {rec.note}
+                            </p>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
 
               <div className="p-6 border-t border-gray-200 bg-gray-50/50 flex items-center gap-3">

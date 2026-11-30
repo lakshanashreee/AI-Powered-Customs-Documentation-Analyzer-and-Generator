@@ -7,19 +7,22 @@ namespace CrossBorderReady.Api.Services;
 public class AccountService : IAccountService
 {
     private readonly ILogger<AccountService> _logger;
-    private ValidationPreferencesDto _preferences = new(
-        ValidationStrictness: "Standard",
-        AutoValidateOnUpload: true,
-        HighlightMissingFields: true,
-        FlagValueCurrencyMismatches: true,
-        CheckHsCodeOriginConsistency: true,
-        ShowAiExplanations: true,
-        DefaultReportFormat: "PDF"
-    );
+    private readonly IShipmentService _shipmentService;
+    private ValidationPreferencesDto _preferences = new()
+    {
+        ValidationStrictness = "Standard",
+        AutoValidateOnUpload = true,
+        HighlightMissingFields = true,
+        FlagValueCurrencyMismatches = true,
+        CheckHsCodeOriginConsistency = true,
+        ShowAiExplanations = true,
+        DefaultReportFormat = "PDF"
+    };
 
-    public AccountService(ILogger<AccountService> logger)
+    public AccountService(ILogger<AccountService> logger, IShipmentService shipmentService)
     {
         _logger = logger;
+        _shipmentService = shipmentService;
     }
 
     public async Task<AccountProfileDto> GetProfileAsync()
@@ -27,73 +30,65 @@ public class AccountService : IAccountService
         using var connection = new SqliteConnection(DatabaseInitializer.ConnectionString);
         await connection.OpenAsync();
 
-        // 1. Fetch Priya's Personal Info from Users table
+        // Fetch real-time activity metrics (0 fake numbers)
+        var (invoicesChecked, errorsFixed, reportsSubmitted) = await _shipmentService.GetActivityStatsAsync();
+
+        // 1. Fetch Personal Info from Users table
         using var userCmd = connection.CreateCommand();
-        userCmd.CommandText = "SELECT FullName, Email, JobTitle FROM Users WHERE Email = 'priya.sharma@meridiantrade.co.uk'";
-        string fullName = "Priya Sharma";
-        string email = "priya.sharma@meridiantrade.co.uk";
-        string jobTitle = "Logistics Manager";
+        userCmd.CommandText = "SELECT FullName, Email, JobTitle FROM Users LIMIT 1";
+        string fullName = "";
+        string email = "";
+        string jobTitle = "";
 
         using (var reader = await userCmd.ExecuteReaderAsync())
         {
             if (await reader.ReadAsync())
             {
-                fullName = reader.GetString(0);
-                email = reader.GetString(1);
-                jobTitle = reader.GetString(2);
+                fullName = reader.IsDBNull(0) ? "" : reader.GetString(0);
+                email = reader.IsDBNull(1) ? "" : reader.GetString(1);
+                jobTitle = reader.IsDBNull(2) ? "" : reader.GetString(2);
             }
         }
 
-        var personalInfo = new PersonalInfoDto(
-            FullName: fullName,
-            Email: email,
-            PhoneNumber: "+44 20 7946 0285",
-            JobTitle: jobTitle,
-            PreferredLanguage: "English (United Kingdom)",
-            TimeZone: "(GMT+00:00) London",
-            AvatarUrl: "https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?q=80&w=256&auto=format&fit=crop",
-            InvoicesChecked: 248,
-            ErrorsFixed: 86,
-            ReportsSubmitted: 128
-        );
+        var personalInfo = new PersonalInfoDto
+        {
+            FullName = fullName,
+            Email = email,
+            PhoneNumber = "",
+            JobTitle = jobTitle,
+            PreferredLanguage = "English",
+            TimeZone = "UTC",
+            AvatarUrl = null,
+            InvoicesChecked = invoicesChecked,
+            ErrorsFixed = errorsFixed,
+            ReportsSubmitted = reportsSubmitted
+        };
 
-        // 2. Fetch Priya's Company & Shipper Details from ShipperProfiles table
+        // 2. Fetch Company & Shipper Details from ShipperProfiles table
         using var shipperCmd = connection.CreateCommand();
-        shipperCmd.CommandText = "SELECT CompanyName, UpsAccountNumber, CompanyAddress, Country, EoriNumber, Ein, IecGstNumber, DefaultShipperName, DefaultShipperContact, DefaultCurrency, DefaultIncoterms, DefaultCountryOfOrigin FROM ShipperProfiles WHERE Id = 'priya-profile'";
+        shipperCmd.CommandText = "SELECT CompanyName, UpsAccountNumber, CompanyAddress, Country, EoriNumber, Ein, IecGstNumber, DefaultShipperName, DefaultShipperContact, DefaultCurrency, DefaultIncoterms, DefaultCountryOfOrigin FROM ShipperProfiles LIMIT 1";
 
-        CompanyShipperDetailsDto companyDetails = new(
-            CompanyName: "Meridian Trade Ltd.",
-            UpsAccountNumber: "M8R421",
-            CompanyAddress: "18 Harbour Way, London E14 2AB",
-            Country: "United Kingdom",
-            EoriNumber: "GB123456789000",
-            Ein: "Not applicable",
-            IecGstNumber: "Not applicable",
-            DefaultShipperName: "Meridian Trade Ltd.",
-            DefaultShipperContact: "Priya Sharma · +44 20 7946 0285",
-            DefaultCurrency: "GBP — British Pound",
-            DefaultIncoterms: "DAP — Delivered at Place",
-            DefaultCountryOfOrigin: "United Kingdom"
-        );
+        CompanyShipperDetailsDto companyDetails = new();
 
         using (var reader = await shipperCmd.ExecuteReaderAsync())
         {
             if (await reader.ReadAsync())
             {
-                companyDetails = new CompanyShipperDetailsDto(
-                    CompanyName: reader.GetString(0),
-                    UpsAccountNumber: reader.GetString(1),
-                    CompanyAddress: reader.GetString(2),
-                    Country: reader.GetString(3),
-                    EoriNumber: reader.GetString(4),
-                    Ein: reader.GetString(5),
-                    IecGstNumber: reader.GetString(6),
-                    DefaultShipperName: reader.GetString(7),
-                    DefaultShipperContact: reader.GetString(8),
-                    DefaultCurrency: reader.GetString(9),
-                    DefaultIncoterms: reader.GetString(10),
-                    DefaultCountryOfOrigin: reader.GetString(11)
-                );
+                companyDetails = new CompanyShipperDetailsDto
+                {
+                    CompanyName = reader.IsDBNull(0) ? "" : reader.GetString(0),
+                    UpsAccountNumber = reader.IsDBNull(1) ? "" : reader.GetString(1),
+                    CompanyAddress = reader.IsDBNull(2) ? "" : reader.GetString(2),
+                    Country = reader.IsDBNull(3) ? "" : reader.GetString(3),
+                    EoriNumber = reader.IsDBNull(4) ? "" : reader.GetString(4),
+                    Ein = reader.IsDBNull(5) ? "" : reader.GetString(5),
+                    IecGstNumber = reader.IsDBNull(6) ? "" : reader.GetString(6),
+                    DefaultShipperName = reader.IsDBNull(7) ? "" : reader.GetString(7),
+                    DefaultShipperContact = reader.IsDBNull(8) ? "" : reader.GetString(8),
+                    DefaultCurrency = reader.IsDBNull(9) ? "USD" : reader.GetString(9),
+                    DefaultIncoterms = reader.IsDBNull(10) ? "FOB" : reader.GetString(10),
+                    DefaultCountryOfOrigin = reader.IsDBNull(11) ? "" : reader.GetString(11)
+                };
             }
         }
 
@@ -105,41 +100,63 @@ public class AccountService : IAccountService
         using var connection = new SqliteConnection(DatabaseInitializer.ConnectionString);
         await connection.OpenAsync();
 
-        // Update ShipperProfiles in SQLite
-        using var cmd = connection.CreateCommand();
-        cmd.CommandText = @"
-            UPDATE ShipperProfiles
-            SET CompanyName = @CompanyName,
-                UpsAccountNumber = @UpsAccountNumber,
-                CompanyAddress = @CompanyAddress,
-                Country = @Country,
-                EoriNumber = @EoriNumber,
-                Ein = @Ein,
-                IecGstNumber = @IecGstNumber,
-                DefaultShipperName = @DefaultShipperName,
-                DefaultShipperContact = @DefaultShipperContact,
-                DefaultCurrency = @DefaultCurrency,
-                DefaultIncoterms = @DefaultIncoterms,
-                DefaultCountryOfOrigin = @DefaultCountryOfOrigin
-            WHERE Id = 'priya-profile';
-        ";
-        cmd.Parameters.AddWithValue("@CompanyName", updated.CompanyDetails.CompanyName);
-        cmd.Parameters.AddWithValue("@UpsAccountNumber", updated.CompanyDetails.UpsAccountNumber);
-        cmd.Parameters.AddWithValue("@CompanyAddress", updated.CompanyDetails.CompanyAddress);
-        cmd.Parameters.AddWithValue("@Country", updated.CompanyDetails.Country);
-        cmd.Parameters.AddWithValue("@EoriNumber", updated.CompanyDetails.EoriNumber);
-        cmd.Parameters.AddWithValue("@Ein", updated.CompanyDetails.Ein);
-        cmd.Parameters.AddWithValue("@IecGstNumber", updated.CompanyDetails.IecGstNumber);
-        cmd.Parameters.AddWithValue("@DefaultShipperName", updated.CompanyDetails.DefaultShipperName);
-        cmd.Parameters.AddWithValue("@DefaultShipperContact", updated.CompanyDetails.DefaultShipperContact);
-        cmd.Parameters.AddWithValue("@DefaultCurrency", updated.CompanyDetails.DefaultCurrency);
-        cmd.Parameters.AddWithValue("@DefaultIncoterms", updated.CompanyDetails.DefaultIncoterms);
-        cmd.Parameters.AddWithValue("@DefaultCountryOfOrigin", updated.CompanyDetails.DefaultCountryOfOrigin);
+        if (updated.PersonalInfo != null)
+        {
+            using var userCmd = connection.CreateCommand();
+            userCmd.CommandText = @"
+                UPDATE Users
+                SET FullName = @FullName,
+                    Email = @Email,
+                    JobTitle = @JobTitle
+                WHERE Id = (SELECT Id FROM Users LIMIT 1);
+            ";
+            userCmd.Parameters.AddWithValue("@FullName", updated.PersonalInfo.FullName ?? "");
+            userCmd.Parameters.AddWithValue("@Email", updated.PersonalInfo.Email ?? "");
+            userCmd.Parameters.AddWithValue("@JobTitle", updated.PersonalInfo.JobTitle ?? "");
+            await userCmd.ExecuteNonQueryAsync();
+        }
 
-        await cmd.ExecuteNonQueryAsync();
-        _preferences = updated.ValidationPreferences;
+        if (updated.CompanyDetails != null)
+        {
+            using var cmd = connection.CreateCommand();
+            cmd.CommandText = @"
+                UPDATE ShipperProfiles
+                SET CompanyName = @CompanyName,
+                    UpsAccountNumber = @UpsAccountNumber,
+                    CompanyAddress = @CompanyAddress,
+                    Country = @Country,
+                    EoriNumber = @EoriNumber,
+                    Ein = @Ein,
+                    IecGstNumber = @IecGstNumber,
+                    DefaultShipperName = @DefaultShipperName,
+                    DefaultShipperContact = @DefaultShipperContact,
+                    DefaultCurrency = @DefaultCurrency,
+                    DefaultIncoterms = @DefaultIncoterms,
+                    DefaultCountryOfOrigin = @DefaultCountryOfOrigin
+                WHERE Id = (SELECT Id FROM ShipperProfiles LIMIT 1);
+            ";
+            cmd.Parameters.AddWithValue("@CompanyName", updated.CompanyDetails.CompanyName ?? "");
+            cmd.Parameters.AddWithValue("@UpsAccountNumber", updated.CompanyDetails.UpsAccountNumber ?? "");
+            cmd.Parameters.AddWithValue("@CompanyAddress", updated.CompanyDetails.CompanyAddress ?? "");
+            cmd.Parameters.AddWithValue("@Country", updated.CompanyDetails.Country ?? "");
+            cmd.Parameters.AddWithValue("@EoriNumber", updated.CompanyDetails.EoriNumber ?? "");
+            cmd.Parameters.AddWithValue("@Ein", updated.CompanyDetails.Ein ?? "");
+            cmd.Parameters.AddWithValue("@IecGstNumber", updated.CompanyDetails.IecGstNumber ?? "");
+            cmd.Parameters.AddWithValue("@DefaultShipperName", updated.CompanyDetails.DefaultShipperName ?? "");
+            cmd.Parameters.AddWithValue("@DefaultShipperContact", updated.CompanyDetails.DefaultShipperContact ?? "");
+            cmd.Parameters.AddWithValue("@DefaultCurrency", updated.CompanyDetails.DefaultCurrency ?? "USD");
+            cmd.Parameters.AddWithValue("@DefaultIncoterms", updated.CompanyDetails.DefaultIncoterms ?? "FOB");
+            cmd.Parameters.AddWithValue("@DefaultCountryOfOrigin", updated.CompanyDetails.DefaultCountryOfOrigin ?? "");
 
-        _logger.LogInformation("Priya Sharma profile updated in SQLite database");
+            await cmd.ExecuteNonQueryAsync();
+        }
+
+        if (updated.ValidationPreferences != null)
+        {
+            _preferences = updated.ValidationPreferences;
+        }
+
+        _logger.LogInformation("Account profile updated in SQLite database");
         return await GetProfileAsync();
     }
 }

@@ -1,5 +1,8 @@
 # UPS CrossBorder Ready: AI-Powered Customs Documentation Analyzer and Generator
 
+> **Dedicated .NET Architecture & Concepts Guide:**  
+> For an exhaustive, study-ready deep dive into the .NET 10 architecture, modern C# language features, dependency injection patterns, ADO.NET SQLite persistence, cryptographic security, and technical viva assessment questions, see [DOTNET_ARCHITECTURE_AND_CONCEPTS.md](file:///d:/AI-Powered-Customs-Documentation-Analyzer-and-Generator/DOTNET_ARCHITECTURE_AND_CONCEPTS.md).
+
 An enterprise web application designed for customs compliance officers, import/export brokers, and shippers. The application extracts commercial invoices via OCR (PaddleOCR), cross-examines line items against declared customs entries using an LLM reasoning engine (Qwen), identifies discrepancies, guides compliance resolutions, generates certified customs documentation packets, and manages audit reports, AI chatbot support, and account preferences.
 
 ---

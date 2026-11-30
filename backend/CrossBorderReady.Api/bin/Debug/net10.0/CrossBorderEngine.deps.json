@@ -6,13 +6,13 @@
   "compilationOptions": {},
   "targets": {
     ".NETCoreApp,Version=v10.0": {
-      "CrossBorderApp/1.0.0": {
+      "CrossBorderEngine/1.0.0": {
         "dependencies": {
           "Microsoft.Data.Sqlite": "11.0.0",
           "Swashbuckle.AspNetCore": "10.3.1"
         },
         "runtime": {
-          "CrossBorderApp.dll": {}
+          "CrossBorderEngine.dll": {}
         }
       },
       "Microsoft.Data.Sqlite/11.0.0": {
@@ -271,7 +271,7 @@
     }
   },
   "libraries": {
-    "CrossBorderApp/1.0.0": {
+    "CrossBorderEngine/1.0.0": {
       "type": "project",
       "serviceable": false,
       "sha512": ""

@@ -1,17 +1,17 @@
 {
   "format": 1,
   "restore": {
-    "D:\\AI-Powered-Customs-Documentation-Analyzer-and-Generator\\backend\\CrossBorderReady.Api\\CrossBorderReady.Api.csproj": {}
+    "d:\\AI-Powered-Customs-Documentation-Analyzer-and-Generator\\backend\\CrossBorderReady.Api\\CrossBorderReady.Api.csproj": {}
   },
   "projects": {
-    "D:\\AI-Powered-Customs-Documentation-Analyzer-and-Generator\\backend\\CrossBorderReady.Api\\CrossBorderReady.Api.csproj": {
+    "d:\\AI-Powered-Customs-Documentation-Analyzer-and-Generator\\backend\\CrossBorderReady.Api\\CrossBorderReady.Api.csproj": {
       "version": "1.0.0",
       "restore": {
-        "projectUniqueName": "D:\\AI-Powered-Customs-Documentation-Analyzer-and-Generator\\backend\\CrossBorderReady.Api\\CrossBorderReady.Api.csproj",
-        "projectName": "CrossBorderServer",
-        "projectPath": "D:\\AI-Powered-Customs-Documentation-Analyzer-and-Generator\\backend\\CrossBorderReady.Api\\CrossBorderReady.Api.csproj",
+        "projectUniqueName": "d:\\AI-Powered-Customs-Documentation-Analyzer-and-Generator\\backend\\CrossBorderReady.Api\\CrossBorderReady.Api.csproj",
+        "projectName": "CrossBorderEngine",
+        "projectPath": "d:\\AI-Powered-Customs-Documentation-Analyzer-and-Generator\\backend\\CrossBorderReady.Api\\CrossBorderReady.Api.csproj",
         "packagesPath": "C:\\Users\\Lakshana\\.nuget\\packages\\",
-        "outputPath": "D:\\AI-Powered-Customs-Documentation-Analyzer-and-Generator\\backend\\CrossBorderReady.Api\\obj\\",
+        "outputPath": "d:\\AI-Powered-Customs-Documentation-Analyzer-and-Generator\\backend\\CrossBorderReady.Api\\obj\\",
         "projectStyle": "PackageReference",
         "configFilePaths": [
           "C:\\Users\\Lakshana\\AppData\\Roaming\\NuGet\\NuGet.Config"

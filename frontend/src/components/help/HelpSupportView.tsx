@@ -1,11 +1,12 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Search,
   Sparkles,
   ChevronDown,
   ChevronUp,
   Send,
-  Bot
+  Bot,
+  Database
 } from 'lucide-react';
 import { ApiService } from '../../services/api';
 
@@ -84,7 +85,24 @@ interface ChatMessage {
 
 export const HelpSupportView: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState('');
-  const [expandedFaqId, setExpandedFaqId] = useState<string | null>('faq-3'); // 'How does AI validation work?' expanded by default!
+  const [expandedFaqId, setExpandedFaqId] = useState<string | null>('faq-3');
+  const [faqList, setFaqList] = useState<FaqItem[]>(FAQS);
+  const [isDbLoaded, setIsDbLoaded] = useState<boolean>(false);
+
+  useEffect(() => {
+    const fetchFaqsFromDb = async () => {
+      try {
+        const dbFaqs = await ApiService.getFaqs();
+        if (dbFaqs && Array.isArray(dbFaqs) && dbFaqs.length > 0) {
+          setFaqList(dbFaqs);
+          setIsDbLoaded(true);
+        }
+      } catch {
+        // Retain fallback FAQS
+      }
+    };
+    fetchFaqsFromDb();
+  }, []);
 
   // Chat State
   const [messages, setMessages] = useState<ChatMessage[]>([
@@ -118,7 +136,7 @@ Open Validation results to review each highlighted field. Confirm the source inv
   const [isTyping, setIsTyping] = useState(false);
 
   // Filter FAQs by search query
-  const filteredFaqs = FAQS.filter((faq) => {
+  const filteredFaqs = faqList.filter((faq) => {
     if (!searchQuery.trim()) return true;
     const q = searchQuery.toLowerCase();
     return (
@@ -222,9 +240,19 @@ Open Validation results to review each highlighted field. Confirm the source inv
         {/* Left Column: Frequently Asked Questions (7 cols) */}
         <div className="lg:col-span-7 bg-white rounded-3xl p-6 border border-gray-200 shadow-card space-y-5">
           <div>
-            <h2 className="text-base font-bold text-gray-900">
-              Frequently Asked Questions
-            </h2>
+            <div className="flex items-center justify-between">
+              <h2 className="text-base font-bold text-gray-900">
+                Frequently Asked Questions
+              </h2>
+              <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${
+                isDbLoaded
+                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                  : 'bg-amber-50 text-amber-700 border-amber-200'
+              }`}>
+                <Database className="w-3 h-3" />
+                {isDbLoaded ? 'SQLite Live DB' : 'SQLite Standby'}
+              </span>
+            </div>
             <p className="text-xs text-gray-500 mt-0.5">
               Browse by topic to find the answers you need.
             </p>

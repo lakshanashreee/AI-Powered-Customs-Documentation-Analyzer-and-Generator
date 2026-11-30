@@ -1,0 +1,17 @@
+Invoice Number: INV-2026-9941
+Invoice Date: 2026-11-26
+Exporter: Apex Global Heavy Machinery Ltd.
+Exporter Address: 104 Industrial Sector 62, Noida, UP, India
+Consignee: TransGlobal Heavy Equipment Corp.
+Consignee Address: 800 Harbor Blvd, Long Beach, CA 90802, USA
+Description of Goods: Heavy Duty Tapered Roller Bearings
+Total Quantity: 450 Units
+Gross Weight: 385.50 kg
+Net Weight: 360.00 kg
+Declared Total Value: 18450.00
+Currency: USD
+Incoterms: DDP - Delivered Duty Paid
+Port of Loading: INNSA
+Port of Discharge: USLGB
+Harmonized Tariff Code: 8482.20.00
+Payment Terms: Net 45 Days Commercial Wire

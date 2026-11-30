@@ -5,7 +5,6 @@ import {
   Image as ImageIcon,
   CheckCircle2,
   Trash2,
-  FolderOpen,
   Sparkles,
   ArrowRight,
   FileSpreadsheet,
@@ -17,9 +16,12 @@ import {
   DollarSign,
   Globe2,
   Tag,
-  Loader2
+  Loader2,
+  Search,
+  Table as TableIcon
 } from 'lucide-react';
 import { useShipment } from '../../context/ShipmentContext';
+import { ExtractedCustomsField } from '../../types';
 
 export const Step1UploadDetails: React.FC = () => {
   const {
@@ -27,11 +29,15 @@ export const Step1UploadDetails: React.FC = () => {
     documents,
     addDocument,
     removeDocument,
-    setStep
+    setStep,
+    lastExtractedFields
   } = useShipment();
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [isDragging, setIsDragging] = useState(false);
+  const [activeTab, setActiveTab] = useState<'summary' | 'all_fields' | 'spreadsheet'>('summary');
+  const [categoryFilter, setCategoryFilter] = useState<string>('All');
+  const [searchQuery, setSearchQuery] = useState<string>('');
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files[0]) {
@@ -44,6 +50,15 @@ export const Step1UploadDetails: React.FC = () => {
 INV-2026-8841,2026-04-12,Apex Industrial Supplies Ltd.,74 Industrial Zone New Delhi 110020 India,TransGlobal Logistics Inc.,500 Gateway Blvd Dallas TX 75261 USA,Industrial Carbon Steel Ball Bearings,8482.10,500,12.50,6250.00,USD,145.00,132.50,India,USA`;
     const sampleFile = new File([sampleCsvContent], 'commercial_invoice_sample.csv', { type: 'text/csv' });
     addDocument(sampleFile);
+  };
+
+  const handleLoadB2BDatasetSample = () => {
+    const b2bCsvContent = `business_code,cust_number,name_customer,clear_date,buisness_year,doc_id,posting_date,document_create_date,due_in_date,invoice_currency,document type,total_open_amount,cust_payment_terms,invoice_id,item_description,gross_weight_kg
+U001,0200769623,WAL-MAR corp,2020-02-11 00:00:00,2020.0,1930438491.0,2020-01-26,2020-01-25,2020-02-10,USD,RV,54273.28,NAH4,1930438491.0,Commercial Retail Packaged Goods,385.5
+U001,0200980828,BEN E Enterprise,2019-08-08 00:00:00,2019.0,1929646410.0,2019-07-22,2019-07-22,2019-08-11,USD,RV,79656.60,NAD1,1929646410.0,Industrial Food Preparation Equipment,640.0
+CA02,0140105686,SYSC Logistics LLC,,2020.0,2960623488.0,2020-03-30,2020-03-30,2020-04-10,CAD,RV,3299.70,CA10,2960623488.0,Bulk Foodservice Consumables,120.0`;
+    const b2bFile = new File([b2bCsvContent], 'dataset_b2b_invoices.csv', { type: 'text/csv' });
+    addDocument(b2bFile);
   };
 
   const handleDragOver = (e: React.DragEvent) => {
@@ -67,6 +82,40 @@ INV-2026-8841,2026-04-12,Apex Industrial Supplies Ltd.,74 Industrial Zone New De
   const isProcessing = activeDoc?.status === 'processing';
   const hasExtracted = activeDoc?.status === 'extracted';
 
+  // Dynamic schema-less fields
+  const structuredFields: ExtractedCustomsField[] = lastExtractedFields?.structuredFields || [];
+  const tabularRows: Array<Record<string, string>> = lastExtractedFields?.tabularRows || [];
+
+  // Filter structured fields by category and search
+  const filteredFields = structuredFields.filter((f) => {
+    const matchesCat = categoryFilter === 'All' || f.category === categoryFilter;
+    const matchesSearch =
+      searchQuery === '' ||
+      f.normalizedLabel.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      f.key.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      f.value.toLowerCase().includes(searchQuery.toLowerCase());
+    return matchesCat && matchesSearch;
+  });
+
+  const categories = ['All', 'Compliance', 'Financial', 'Logistics', 'Parties', 'Identification', 'Custom'];
+
+  const getCategoryBadgeClass = (cat: string) => {
+    switch (cat) {
+      case 'Compliance':
+        return 'bg-purple-50 text-purple-700 border-purple-200';
+      case 'Financial':
+        return 'bg-emerald-50 text-emerald-700 border-emerald-200';
+      case 'Logistics':
+        return 'bg-blue-50 text-blue-700 border-blue-200';
+      case 'Parties':
+        return 'bg-amber-50 text-amber-800 border-amber-200';
+      case 'Identification':
+        return 'bg-gray-100 text-gray-800 border-gray-300';
+      default:
+        return 'bg-gray-50 text-gray-600 border-gray-200';
+    }
+  };
+
   return (
     <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
       {/* Page Title & Vision Header */}
@@ -82,11 +131,11 @@ INV-2026-8841,2026-04-12,Apex Industrial Supplies Ltd.,74 Industrial Zone New De
                 AI Customs Invoice Analyzer
               </h1>
               <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-900 border border-amber-300">
-                PaddleOCR + Qwen Vision
+                PaddleOCR v4 + Qwen Engine
               </span>
             </div>
             <p className="text-gray-500 mt-0.5 text-xs sm:text-sm">
-              Upload any unstructured, unformatted, or handwritten commercial invoice. AI transcribes text, extracts line items, and prepares customs declarations.
+              Upload any unstructured, unformatted, handwritten, or multi-column commercial invoice. Every field is extracted dynamically without rigid mandatory templates.
             </p>
           </div>
         </div>
@@ -110,13 +159,35 @@ INV-2026-8841,2026-04-12,Apex Industrial Supplies Ltd.,74 Industrial Zone New De
 
       {/* Main Single-Focused Upload Card */}
       <div className="bg-white rounded-3xl p-6 sm:p-8 border border-gray-200/90 shadow-card space-y-6">
-        <div>
-          <h2 className="text-sm font-bold text-gray-900 mb-1 flex items-center gap-2">
-            <span>Upload Commercial Document</span>
-          </h2>
-          <p className="text-xs text-gray-500">
-            Supports photographs taken with your phone, handwritten receipts, scanned PDFs, screenshots, or spreadsheets. No manual data entry required.
-          </p>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 className="text-sm font-bold text-gray-900 mb-1 flex items-center gap-2">
+              <span>Upload Commercial Document</span>
+            </h2>
+            <p className="text-xs text-gray-500">
+              Supports photos taken with mobile, handwritten notes, PDFs, or 20+ column spreadsheets. No manual data entry required.
+            </p>
+          </div>
+
+          {/* Sample Load Buttons */}
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={handleLoadSampleCsv}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-amber-200 bg-amber-50 hover:bg-amber-100 text-amber-900 text-xs font-semibold shadow-xs transition-colors"
+            >
+              <FileSpreadsheet className="w-3.5 h-3.5 text-ups-gold-dark" />
+              <span>Sample Invoice (CSV)</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleLoadB2BDatasetSample}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-900 text-xs font-semibold shadow-xs transition-colors"
+            >
+              <TableIcon className="w-3.5 h-3.5 text-blue-700" />
+              <span>B2B Multi-Column Dataset</span>
+            </button>
+          </div>
         </div>
 
         {/* Drag and Drop Zone */}
@@ -150,78 +221,60 @@ INV-2026-8841,2026-04-12,Apex Industrial Supplies Ltd.,74 Industrial Zone New De
             Works with photos of handwritten invoices, screenshots, PDFs, bills of lading, CSVs, or unformatted text files
           </p>
 
-          <p className="text-[11px] text-gray-400 my-2 font-medium">or</p>
-
-          <div className="flex flex-wrap items-center justify-center gap-3">
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                fileInputRef.current?.click();
-              }}
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-ups-gold hover:bg-ups-gold-hover text-ups-brown font-extrabold text-xs shadow-sm transition-transform active:scale-95"
-            >
-              <FolderOpen className="w-4 h-4" />
-              <span>Browse Files</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                handleLoadSampleCsv();
-              }}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-950 font-bold text-xs transition-transform active:scale-95 border border-amber-200"
-            >
-              <FileSpreadsheet className="w-4 h-4 text-amber-700" />
-              <span>Load Sample Invoice</span>
-            </button>
-          </div>
+          <button
+            type="button"
+            className="mt-4 px-5 py-2 rounded-xl bg-ups-gold hover:bg-ups-gold-hover text-ups-brown font-extrabold text-xs shadow-sm transition-all"
+            onClick={(e) => {
+              e.stopPropagation();
+              fileInputRef.current?.click();
+            }}
+          >
+            Browse Files
+          </button>
         </div>
 
         {/* Uploaded Documents List */}
         {documents.length > 0 && (
           <div className="space-y-3 pt-2">
-            <h3 className="text-xs font-bold text-gray-700 uppercase tracking-wider">
-              Document Queue & Extraction Pipeline
+            <h3 className="text-xs font-bold text-gray-500 uppercase tracking-wider">
+              Uploaded Document
             </h3>
-
-            <div className="border border-gray-200 rounded-2xl overflow-hidden divide-y divide-gray-100 text-xs">
+            <div className="space-y-2">
               {documents.map((doc) => (
                 <div
                   key={doc.id}
-                  className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-gray-50/60 hover:bg-amber-50/30 transition-colors"
+                  className="flex items-center justify-between p-3.5 rounded-2xl border border-gray-200 bg-gray-50/60 text-xs"
                 >
-                  <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-xl bg-amber-100/70 text-ups-brown flex items-center justify-center flex-shrink-0">
-                      {doc.fileType === 'pdf' ? (
+                  <div className="flex items-center space-x-3">
+                    <div className="w-9 h-9 rounded-xl bg-amber-100 flex items-center justify-center text-ups-brown">
+                      {doc.fileName.endsWith('.pdf') ? (
                         <FileText className="w-5 h-5 text-red-600" />
-                      ) : doc.fileType === 'csv' ? (
-                        <FileSpreadsheet className="w-5 h-5 text-emerald-700" />
+                      ) : doc.fileName.endsWith('.csv') || doc.fileName.endsWith('.tsv') ? (
+                        <FileSpreadsheet className="w-5 h-5 text-emerald-600" />
                       ) : (
                         <ImageIcon className="w-5 h-5 text-blue-600" />
                       )}
                     </div>
                     <div>
-                      <span className="font-bold text-gray-900 block truncate max-w-sm sm:max-w-md">
+                      <span className="font-bold text-gray-900 block">
                         {doc.fileName}
                       </span>
-                      <span className="text-[11px] text-gray-400">
-                        Size: {doc.fileSize} · Uploaded: {doc.uploadedAt}
+                      <span className="text-[11px] text-gray-500">
+                        {doc.fileSize} · {doc.uploadedAt}
                       </span>
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-3 self-end sm:self-auto">
+                  <div className="flex items-center space-x-3">
                     {doc.status === 'processing' ? (
-                      <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-amber-100 text-amber-900 border border-amber-300 animate-pulse">
+                      <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-amber-100 text-amber-900 animate-pulse">
                         <Loader2 className="w-3.5 h-3.5 animate-spin text-amber-700" />
-                        PaddleOCR Extracting...
+                        Extracting with PaddleOCR...
                       </span>
                     ) : (
                       <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                        Extracted by Qwen
+                        Extracted by PaddleOCR
                       </span>
                     )}
 
@@ -248,119 +301,278 @@ INV-2026-8841,2026-04-12,Apex Industrial Supplies Ltd.,74 Industrial Zone New De
                 PaddleOCR & Qwen Model Extracting Invoice Data...
               </h4>
               <p className="text-xs text-gray-500 max-w-md mx-auto">
-                Transcribing document text, locating line items, quantities, declared values, and identifying customs particulars.
+                Transcribing document text, reading all custom columns, identifying quantities, declared values, and trade entities.
               </p>
             </div>
-          ) : hasExtracted && shipmentDetails.productDescription ? (
+          ) : hasExtracted ? (
             <div className="bg-gradient-to-br from-[#FCFBF8] to-amber-50/30 rounded-3xl p-6 sm:p-7 border border-amber-200/90 shadow-sm space-y-5">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-4 border-b border-gray-200/80">
+              {/* Header with Tab Switcher */}
+              <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-4 border-b border-gray-200/80">
                 <div className="flex items-center gap-2.5">
                   <div className="w-7 h-7 rounded-xl bg-amber-100 text-amber-900 flex items-center justify-center">
                     <Sparkles className="w-4 h-4 text-ups-gold-dark" />
                   </div>
                   <div>
-                    <h3 className="text-sm font-extrabold text-gray-950">
-                      Live Extracted Customs Manifest
+                    <h3 className="text-sm font-extrabold text-gray-950 flex items-center gap-2">
+                      <span>Live Extracted Customs Manifest</span>
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-900 border border-amber-300">
+                        {structuredFields.length > 0 ? `${structuredFields.length} Fields Detected` : 'Manifest Ready'}
+                      </span>
                     </h3>
                     <p className="text-[11px] text-gray-500">
-                      Extracted automatically from {activeDoc?.fileName} via PaddleOCR v4 & Qwen Model
+                      Extracted from {activeDoc?.fileName} via dynamic schema-less PaddleOCR engine
                     </p>
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2">
-                  <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
-                    98.4% Confidence
-                  </span>
+                {/* View Mode Switcher Tabs */}
+                <div className="flex items-center bg-gray-100/80 p-1 rounded-xl text-xs font-semibold">
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('summary')}
+                    className={`px-3 py-1.5 rounded-lg transition-all ${
+                      activeTab === 'summary'
+                        ? 'bg-white text-gray-950 shadow-xs'
+                        : 'text-gray-600 hover:text-gray-950'
+                    }`}
+                  >
+                    Customs Summary
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('all_fields')}
+                    className={`px-3 py-1.5 rounded-lg transition-all flex items-center gap-1.5 ${
+                      activeTab === 'all_fields'
+                        ? 'bg-white text-gray-950 shadow-xs'
+                        : 'text-gray-600 hover:text-gray-950'
+                    }`}
+                  >
+                    <span>All Extracted Fields</span>
+                    <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-amber-100 text-amber-900 font-bold">
+                      {structuredFields.length}
+                    </span>
+                  </button>
+                  {tabularRows.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('spreadsheet')}
+                      className={`px-3 py-1.5 rounded-lg transition-all flex items-center gap-1.5 ${
+                        activeTab === 'spreadsheet'
+                          ? 'bg-white text-gray-950 shadow-xs'
+                          : 'text-gray-600 hover:text-gray-950'
+                      }`}
+                    >
+                      <TableIcon className="w-3.5 h-3.5 text-blue-600" />
+                      <span>Sheet Data ({tabularRows.length} rows)</span>
+                    </button>
+                  )}
                 </div>
               </div>
 
-              {/* Extracted Fields 6-Card Grid */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 text-xs">
-                {/* 1. Commercial Invoice # */}
-                <div className="bg-white p-4 rounded-2xl border border-gray-200 shadow-xs space-y-1">
-                  <span className="text-[10px] uppercase font-bold text-gray-400 flex items-center gap-1">
-                    <Tag className="w-3 h-3 text-gray-400" />
-                    Invoice Number
-                  </span>
-                  <span className="text-sm font-extrabold text-gray-950 block">
-                    {shipmentDetails.invoiceNumber || `INV-${shipmentDetails.shipmentNumber}`}
-                  </span>
-                  <span className="text-[11px] text-gray-500 block">
-                    Shipment Ref: #{shipmentDetails.shipmentNumber}
-                  </span>
-                </div>
+              {/* TAB 1: Core Customs Summary Cards */}
+              {activeTab === 'summary' && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 text-xs">
+                  {/* 1. Commercial Invoice # */}
+                  <div className="bg-white p-4 rounded-2xl border border-gray-200 shadow-xs space-y-1">
+                    <span className="text-[10px] uppercase font-bold text-gray-400 flex items-center gap-1">
+                      <Tag className="w-3 h-3 text-gray-400" />
+                      Invoice Number
+                    </span>
+                    <span className="text-sm font-extrabold text-gray-950 block">
+                      {shipmentDetails.invoiceNumber || `INV-${shipmentDetails.shipmentNumber}`}
+                    </span>
+                    <span className="text-[11px] text-gray-500 block">
+                      Shipment Ref: #{shipmentDetails.shipmentNumber}
+                    </span>
+                  </div>
 
-                {/* 2. Exporter / Seller */}
-                <div className="bg-white p-4 rounded-2xl border border-gray-200 shadow-xs space-y-1">
-                  <span className="text-[10px] uppercase font-bold text-gray-400 flex items-center gap-1">
-                    <Building className="w-3 h-3 text-gray-400" />
-                    Exporter / Shipper
-                  </span>
-                  <span className="text-sm font-extrabold text-gray-950 block truncate">
-                    {shipmentDetails.seller || 'Apex Industrial Supplies Ltd.'}
-                  </span>
-                  <span className="text-[11px] text-gray-500 block">
-                    Origin: {shipmentDetails.originCountry || 'India'}
-                  </span>
-                </div>
+                  {/* 2. Exporter / Seller */}
+                  <div className="bg-white p-4 rounded-2xl border border-gray-200 shadow-xs space-y-1">
+                    <span className="text-[10px] uppercase font-bold text-gray-400 flex items-center gap-1">
+                      <Building className="w-3 h-3 text-gray-400" />
+                      Exporter / Shipper
+                    </span>
+                    <span className="text-sm font-extrabold text-gray-950 block truncate">
+                      {shipmentDetails.seller || 'Apex Industrial Supplies Ltd.'}
+                    </span>
+                    <span className="text-[11px] text-gray-500 block">
+                      Origin: {shipmentDetails.originCountry || 'India'}
+                    </span>
+                  </div>
 
-                {/* 3. Consignee / Buyer */}
-                <div className="bg-white p-4 rounded-2xl border border-gray-200 shadow-xs space-y-1">
-                  <span className="text-[10px] uppercase font-bold text-gray-400 flex items-center gap-1">
-                    <UserCheck className="w-3 h-3 text-gray-400" />
-                    Consignee / Importer
-                  </span>
-                  <span className="text-sm font-extrabold text-gray-950 block truncate">
-                    {shipmentDetails.buyer || 'TransGlobal Logistics Inc.'}
-                  </span>
-                  <span className="text-[11px] text-gray-500 block">
-                    Destination: {shipmentDetails.destinationCountry || 'USA'}
-                  </span>
-                </div>
+                  {/* 3. Consignee / Buyer */}
+                  <div className="bg-white p-4 rounded-2xl border border-gray-200 shadow-xs space-y-1">
+                    <span className="text-[10px] uppercase font-bold text-gray-400 flex items-center gap-1">
+                      <UserCheck className="w-3 h-3 text-gray-400" />
+                      Consignee / Importer
+                    </span>
+                    <span className="text-sm font-extrabold text-gray-950 block truncate">
+                      {shipmentDetails.buyer || 'TransGlobal Logistics Inc.'}
+                    </span>
+                    <span className="text-[11px] text-gray-500 block">
+                      Destination: {shipmentDetails.destinationCountry || 'USA'}
+                    </span>
+                  </div>
 
-                {/* 4. Product Description & Qty */}
-                <div className="bg-white p-4 rounded-2xl border border-gray-200 shadow-xs space-y-1">
-                  <span className="text-[10px] uppercase font-bold text-gray-400 flex items-center gap-1">
-                    <Layers className="w-3 h-3 text-gray-400" />
-                    Merchandise Line Item
-                  </span>
-                  <span className="text-sm font-extrabold text-gray-950 block truncate" title={shipmentDetails.productDescription}>
-                    {shipmentDetails.productDescription}
-                  </span>
-                  <span className="text-[11px] text-gray-500 block">
-                    Quantity: <strong className="text-gray-800">{shipmentDetails.quantity}</strong> units
-                  </span>
-                </div>
+                  {/* 4. Product Description & Qty */}
+                  <div className="bg-white p-4 rounded-2xl border border-gray-200 shadow-xs space-y-1">
+                    <span className="text-[10px] uppercase font-bold text-gray-400 flex items-center gap-1">
+                      <Layers className="w-3 h-3 text-gray-400" />
+                      Merchandise Line Item
+                    </span>
+                    <span className="text-sm font-extrabold text-gray-950 block truncate" title={shipmentDetails.productDescription}>
+                      {shipmentDetails.productDescription}
+                    </span>
+                    <span className="text-[11px] text-gray-500 block">
+                      Quantity: <strong className="text-gray-800">{shipmentDetails.quantity}</strong> units
+                    </span>
+                  </div>
 
-                {/* 5. Declared Value */}
-                <div className="bg-white p-4 rounded-2xl border border-gray-200 shadow-xs space-y-1">
-                  <span className="text-[10px] uppercase font-bold text-gray-400 flex items-center gap-1">
-                    <DollarSign className="w-3 h-3 text-gray-400" />
-                    Declared Customs Value
-                  </span>
-                  <span className="text-sm font-extrabold text-gray-950 block">
-                    ${Number(shipmentDetails.declaredValue).toLocaleString()} {shipmentDetails.currency}
-                  </span>
-                  <span className="text-[11px] text-gray-500 block">
-                    Incoterms: CIF / Port of Entry
-                  </span>
-                </div>
+                  {/* 5. Declared Value */}
+                  <div className="bg-white p-4 rounded-2xl border border-gray-200 shadow-xs space-y-1">
+                    <span className="text-[10px] uppercase font-bold text-gray-400 flex items-center gap-1">
+                      <DollarSign className="w-3 h-3 text-gray-400" />
+                      Declared Customs Value
+                    </span>
+                    <span className="text-sm font-extrabold text-gray-950 block">
+                      ${Number(shipmentDetails.declaredValue).toLocaleString()} {shipmentDetails.currency}
+                    </span>
+                    <span className="text-[11px] text-gray-500 block">
+                      Incoterms: CIF / Port of Entry
+                    </span>
+                  </div>
 
-                {/* 6. Cargo Weight */}
-                <div className="bg-white p-4 rounded-2xl border border-gray-200 shadow-xs space-y-1">
-                  <span className="text-[10px] uppercase font-bold text-gray-400 flex items-center gap-1">
-                    <Scale className="w-3 h-3 text-gray-400" />
-                    Total Gross Weight
-                  </span>
-                  <span className="text-sm font-extrabold text-gray-950 block">
-                    {shipmentDetails.totalWeight} kg
-                  </span>
-                  <span className="text-[11px] text-gray-500 block">
-                    Verified Gross Mass (VGM)
-                  </span>
+                  {/* 6. Cargo Weight */}
+                  <div className="bg-white p-4 rounded-2xl border border-gray-200 shadow-xs space-y-1">
+                    <span className="text-[10px] uppercase font-bold text-gray-400 flex items-center gap-1">
+                      <Scale className="w-3 h-3 text-gray-400" />
+                      Total Gross Weight
+                    </span>
+                    <span className="text-sm font-extrabold text-gray-950 block">
+                      {shipmentDetails.totalWeight} kg
+                    </span>
+                    <span className="text-[11px] text-gray-500 block">
+                      Verified Gross Mass (VGM)
+                    </span>
+                  </div>
                 </div>
-              </div>
+              )}
+
+              {/* TAB 2: Dynamic Schema-less All Extracted Fields Explorer */}
+              {activeTab === 'all_fields' && (
+                <div className="space-y-4">
+                  {/* Category Filter Chips & Search Bar */}
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {categories.map((cat) => (
+                        <button
+                          key={cat}
+                          type="button"
+                          onClick={() => setCategoryFilter(cat)}
+                          className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors ${
+                            categoryFilter === cat
+                              ? 'bg-ups-brown text-white shadow-xs'
+                              : 'bg-white border border-gray-200 text-gray-600 hover:bg-gray-50'
+                          }`}
+                        >
+                          {cat}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="relative">
+                      <Search className="w-3.5 h-3.5 text-gray-400 absolute left-2.5 top-2.5" />
+                      <input
+                        type="text"
+                        placeholder="Filter extracted field or value..."
+                        value={searchQuery}
+                        onChange={(e) => setSearchQuery(e.target.value)}
+                        className="pl-8 pr-3 py-1.5 rounded-xl border border-gray-200 bg-white text-xs outline-none focus:border-ups-gold w-full sm:w-56"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Dynamic Field Cards Grid */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                    {filteredFields.map((f, idx) => (
+                      <div
+                        key={idx}
+                        className="p-3.5 rounded-2xl bg-white border border-gray-200/90 shadow-2xs space-y-1.5 hover:border-amber-300 transition-colors"
+                      >
+                        <div className="flex items-center justify-between">
+                          <span className={`text-[10px] font-bold px-2 py-0.5 rounded-md border ${getCategoryBadgeClass(f.category)}`}>
+                            {f.category}
+                          </span>
+                          <span className="text-[10px] text-gray-400 font-mono">
+                            {(f.confidence * 100).toFixed(1)}% OCR
+                          </span>
+                        </div>
+
+                        <div>
+                          <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wider block">
+                            {f.normalizedLabel}
+                          </span>
+                          <span className="text-xs font-extrabold text-gray-900 block truncate" title={f.value}>
+                            {f.value || '—'}
+                          </span>
+                        </div>
+
+                        <div className="flex items-center justify-between text-[10px] text-gray-400 pt-1 border-t border-gray-100 font-mono">
+                          <span className="truncate">raw: {f.key}</span>
+                          {f.isCustomsCritical && (
+                            <span className="text-amber-800 bg-amber-100 font-bold px-1.5 py-0.2 rounded text-[9px]">
+                              Statutory
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  {filteredFields.length === 0 && (
+                    <div className="p-6 text-center text-xs text-gray-500 bg-white rounded-2xl border border-gray-200">
+                      No extracted fields match the current filter.
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* TAB 3: Tabular Multi-Row Spreadsheet Explorer */}
+              {activeTab === 'spreadsheet' && tabularRows.length > 0 && (
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between text-xs text-gray-500">
+                    <span>Showing first {tabularRows.length} rows extracted from spreadsheet table</span>
+                    <span className="text-[11px] font-semibold text-gray-700 font-mono">
+                      {Object.keys(tabularRows[0] || {}).length} columns detected
+                    </span>
+                  </div>
+
+                  <div className="overflow-x-auto rounded-2xl border border-gray-200 bg-white max-h-72">
+                    <table className="w-full text-left text-[11px]">
+                      <thead className="bg-gray-50 text-gray-600 font-bold border-b border-gray-200 sticky top-0">
+                        <tr>
+                          {Object.keys(tabularRows[0] || {}).map((col) => (
+                            <th key={col} className="p-2.5 whitespace-nowrap">
+                              {col}
+                            </th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-gray-100 font-mono text-gray-800">
+                        {tabularRows.map((row, rIdx) => (
+                          <tr key={rIdx} className="hover:bg-amber-50/40">
+                            {Object.keys(tabularRows[0] || {}).map((col) => (
+                              <td key={col} className="p-2.5 whitespace-nowrap truncate max-w-[200px]" title={row[col]}>
+                                {row[col] || '—'}
+                              </td>
+                            ))}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
             </div>
           ) : (
             /* Guide state when waiting for document upload */

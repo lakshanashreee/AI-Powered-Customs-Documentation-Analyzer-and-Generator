@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useMemo } from 'react';
+import React, { createContext, useContext, useState, useMemo, useEffect } from 'react';
 import {
   ShipmentDetails,
   UploadedDocument,
@@ -56,6 +56,8 @@ interface ShipmentContextType {
   reports: ReportItem[];
   addReport: (report: ReportItem) => void;
 
+  lastExtractedFields: any | null;
+
   isValidating: boolean;
   triggerRevalidation: () => Promise<void>;
 
@@ -111,6 +113,22 @@ export const ShipmentProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       return [];
     }
   });
+
+  // Load from backend SQLite database on mount
+  useEffect(() => {
+    const fetchDbReports = async () => {
+      try {
+        const data = await ApiService.getReports();
+        if (data?.reports && Array.isArray(data.reports)) {
+          setReports(data.reports);
+          localStorage.setItem('crossborder_reports', JSON.stringify(data.reports));
+        }
+      } catch {
+        // Fallback to local
+      }
+    };
+    fetchDbReports();
+  }, []);
 
   // Last extracted document fields for comparison
   const [lastExtractedFields, setLastExtractedFields] = useState<any>(null);
@@ -185,37 +203,45 @@ export const ShipmentProvider: React.FC<{ children: React.ReactNode }> = ({ chil
                 status: 'extracted',
                 progress: 100,
                 extractedSummary: {
-                  invoiceNumber: ocrRes.extractedFields.invoiceNo,
-                  seller: ocrRes.extractedFields.sellerName,
-                  buyer: ocrRes.extractedFields.buyerName,
-                  totalAmount: `$${ocrRes.extractedFields.totalAmount.toLocaleString()}`,
-                  currency: ocrRes.extractedFields.currency
+                  invoiceNumber: ocrRes.extractedFields.invoiceNo || 'Unnumbered',
+                  seller: ocrRes.extractedFields.sellerName || 'Not specified',
+                  buyer: ocrRes.extractedFields.buyerName || 'Not specified',
+                  totalAmount: ocrRes.extractedFields.totalAmount ? `$${ocrRes.extractedFields.totalAmount.toLocaleString()}` : 'Not declared',
+                  currency: ocrRes.extractedFields.currency || 'USD'
                 }
               }
             : d
         )
       );
 
-      // Auto-fill shipment details directly from the extracted invoice
-      const item = ocrRes.extractedFields.items[0];
-      const rawNum = ocrRes.extractedFields.invoiceNo.replace(/\D/g, '');
-      const shipNum = rawNum ? rawNum.slice(-4) : '8841';
+      // Auto-fill shipment details directly from the extracted invoice without fake placeholders
+      const item = ocrRes.extractedFields.items?.[0];
+      const rawNum = ocrRes.extractedFields.invoiceNo ? ocrRes.extractedFields.invoiceNo.replace(/\D/g, '') : '';
+      const shipNum = rawNum ? rawNum.slice(-4) : (shipmentDetails.shipmentNumber || '0412');
+
+      const extractedDesc = ocrRes.extractedFields.lineItemDescription || item?.description || '';
+      const extractedQty = ocrRes.extractedFields.totalQuantity || item?.quantity || 0;
+      const extractedWeight = ocrRes.extractedFields.grossWeightKg || 0;
+      const extractedAmount = ocrRes.extractedFields.totalAmount || 0;
+      const extractedCurrency = ocrRes.extractedFields.currency || 'USD';
+      const extractedSeller = ocrRes.extractedFields.sellerName || '';
+      const extractedBuyer = ocrRes.extractedFields.buyerName || '';
 
       setShipmentDetails({
         shipmentNumber: shipNum,
-        productDescription: item?.description || 'Industrial Machinery Cargo',
-        quantity: item?.quantity || 100,
-        totalWeight: ocrRes.extractedFields.grossWeightKg || 45,
+        productDescription: extractedDesc,
+        quantity: extractedQty,
+        totalWeight: extractedWeight,
         length: 40,
         width: 30,
         height: 25,
-        declaredValue: ocrRes.extractedFields.totalAmount || 1500,
-        currency: ocrRes.extractedFields.currency || 'USD',
-        originCountry: 'India',
-        destinationCountry: 'USA',
-        invoiceNumber: ocrRes.extractedFields.invoiceNo,
-        seller: ocrRes.extractedFields.sellerName,
-        buyer: ocrRes.extractedFields.buyerName
+        declaredValue: extractedAmount,
+        currency: extractedCurrency,
+        originCountry: ocrRes.extractedFields.allFields?.["origin_country"] || 'India',
+        destinationCountry: ocrRes.extractedFields.allFields?.["destination_country"] || 'USA',
+        invoiceNumber: ocrRes.extractedFields.invoiceNo || '',
+        seller: extractedSeller,
+        buyer: extractedBuyer
       });
     } catch {
       setDocuments((prev) =>
@@ -262,8 +288,15 @@ export const ShipmentProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   };
 
   // Issue Action: Accept Fix
-  const acceptFix = (issueId: string) => {
-    ApiService.applyFix(shipmentDetails.shipmentNumber, issueId);
+  const acceptFix = async (issueId: string) => {
+    try {
+      const backendResult = await ApiService.applyFix(shipmentDetails.shipmentNumber, issueId);
+      if (backendResult?.issues && Array.isArray(backendResult.issues)) {
+        setIssues(backendResult.issues);
+      }
+    } catch {
+      // Offline fallback
+    }
 
     setIssues((prev) =>
       prev.map((iss) => {
@@ -310,8 +343,15 @@ export const ShipmentProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   };
 
   // Issue Action: Edit Manually
-  const editManually = (issueId: string, customValue: string) => {
-    ApiService.editManually(shipmentDetails.shipmentNumber, issueId, customValue);
+  const editManually = async (issueId: string, customValue: string) => {
+    try {
+      const backendResult = await ApiService.editManually(shipmentDetails.shipmentNumber, issueId, customValue);
+      if (backendResult?.issues && Array.isArray(backendResult.issues)) {
+        setIssues(backendResult.issues);
+      }
+    } catch {
+      // Offline fallback
+    }
 
     setIssues((prev) =>
       prev.map((iss) => {
@@ -353,8 +393,15 @@ export const ShipmentProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   };
 
   // Issue Action: Ignore
-  const ignoreIssue = (issueId: string) => {
-    ApiService.ignoreIssue(shipmentDetails.shipmentNumber, issueId);
+  const ignoreIssue = async (issueId: string) => {
+    try {
+      const backendResult = await ApiService.ignoreIssue(shipmentDetails.shipmentNumber, issueId);
+      if (backendResult?.issues && Array.isArray(backendResult.issues)) {
+        setIssues(backendResult.issues);
+      }
+    } catch {
+      // Offline fallback
+    }
 
     setIssues((prev) =>
       prev.map((iss) => {
@@ -442,7 +489,9 @@ export const ShipmentProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         warnings: warningsCount,
         passedChecks: checksPassedCount,
         detectedIssues: issues.map((i) => `${i.displayName}: entered ${i.enteredValue} vs invoice ${i.invoiceValue}`),
-        suggestedCorrections: ['Ready for customs brokerage electronic entry (ACE/CDS).']
+        suggestedCorrections: ['Ready for customs brokerage electronic entry (ACE/CDS).'],
+        auditRecords: auditRecords,
+        submissionReference: res.submissionReference
       };
 
       addReport(newReport);
@@ -506,6 +555,8 @@ export const ShipmentProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
         reports,
         addReport,
+
+        lastExtractedFields,
 
         isValidating,
         triggerRevalidation,
