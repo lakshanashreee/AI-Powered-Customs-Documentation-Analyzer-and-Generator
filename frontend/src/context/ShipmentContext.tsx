@@ -13,6 +13,7 @@ import {
   INITIAL_AUDIT_RECORDS,
   ApiService
 } from '../services/api';
+import { formatMoney } from '../utils/currency';
 
 interface ShipmentContextType {
   currentStep: number;
@@ -26,6 +27,13 @@ interface ShipmentContextType {
 
   shipmentDetails: ShipmentDetails;
   updateShipmentDetails: (data: Partial<ShipmentDetails>) => void;
+  isOriginManual: boolean;
+  isDestinationManual: boolean;
+  setManualOriginCountry: (value: string) => void;
+  setManualDestinationCountry: (value: string) => void;
+  customInvoiceName: string;
+  setCustomInvoiceName: (value: string) => void;
+  aiNotes: string[];
 
   documents: UploadedDocument[];
   addDocument: (file: File) => void;
@@ -51,10 +59,13 @@ interface ShipmentContextType {
   readinessScore: number;
   criticalCount: number;
   warningsCount: number;
+  ignoredCount: number;
+  resolvedCount: number;
   checksPassedCount: number;
 
   reports: ReportItem[];
   addReport: (report: ReportItem) => void;
+  deleteReport: (id: string) => Promise<void>;
 
   lastExtractedFields: any | null;
 
@@ -95,6 +106,10 @@ export const ShipmentProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [activeNavTab, setActiveNavTab] = useState<'shipments' | 'reports' | 'help' | 'account'>('shipments');
 
   const [shipmentDetails, setShipmentDetails] = useState<ShipmentDetails>(INITIAL_SHIPMENT_DETAILS);
+  const [isOriginManual, setIsOriginManual] = useState<boolean>(false);
+  const [isDestinationManual, setIsDestinationManual] = useState<boolean>(false);
+  const [customInvoiceName, setCustomInvoiceName] = useState<string>('');
+  const [aiNotes, setAiNotes] = useState<string[]>([]);
   const [documents, setDocuments] = useState<UploadedDocument[]>(INITIAL_DOCUMENTS);
   const [issues, setIssues] = useState<ValidationIssue[]>(INITIAL_ISSUES);
   const [selectedIssueId, setSelectedIssueId] = useState<string>('issue-1');
@@ -147,16 +162,28 @@ export const ShipmentProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     return issues.filter((i) => i.severity === 'warning' && i.status === 'open').length;
   }, [issues]);
 
-  const checksPassedCount = 14;
+  const ignoredCount = useMemo(() => {
+    return issues.filter((i) => i.status === 'ignored').length;
+  }, [issues]);
 
-  // Dynamic Readiness Score (starts high, reduced by active criticals/warnings)
+  const resolvedCount = useMemo(() => {
+    return issues.filter((i) => i.status === 'corrected' || i.status === 'updated' || i.status === 'added').length;
+  }, [issues]);
+
+  const checksPassedCount = useMemo(() => {
+    return issues.filter(
+      (i) => i.severity === 'passed' || i.status === 'corrected' || i.status === 'updated' || i.status === 'added'
+    ).length;
+  }, [issues]);
+
+  // Unified proportional Readiness Score (aligned 1:1 across Python, .NET, Review, Submit, and Reports)
   const readinessScore = useMemo(() => {
-    if (issues.length === 0) return 98;
-    let score = 100 - (criticalCount * 18) - (warningsCount * 6);
+    if (issues.length === 0) return 0;
+    let score = 100 - (criticalCount * 20) - (warningsCount * 6) - (ignoredCount * 3);
     if (score < 10) score = 10;
     if (score > 100) score = 100;
     return score;
-  }, [issues, criticalCount, warningsCount]);
+  }, [issues, criticalCount, warningsCount, ignoredCount]);
 
   const selectedIssue = useMemo(() => {
     return issues.find((i) => i.id === selectedIssueId) || issues[0];
@@ -166,9 +193,29 @@ export const ShipmentProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     setShipmentDetails((prev) => ({ ...prev, ...data }));
   };
 
+  const setManualOriginCountry = (value: string) => {
+    setIsOriginManual(value.trim().length > 0);
+    setShipmentDetails((prev) => ({ ...prev, originCountry: value }));
+  };
+
+  const setManualDestinationCountry = (value: string) => {
+    setIsDestinationManual(value.trim().length > 0);
+    setShipmentDetails((prev) => ({ ...prev, destinationCountry: value }));
+  };
+
   const addReport = (newReport: ReportItem) => {
     setReports((prev) => {
-      const updated = [newReport, ...prev];
+      const deduped = prev.filter((r) => r.reportId !== newReport.reportId);
+      const updated = [newReport, ...deduped];
+      localStorage.setItem('crossborder_reports', JSON.stringify(updated));
+      return updated;
+    });
+  };
+
+  const deleteReport = async (id: string) => {
+    await ApiService.deleteReport(id);
+    setReports((prev) => {
+      const updated = prev.filter((r) => r.id !== id && r.reportId !== id);
       localStorage.setItem('crossborder_reports', JSON.stringify(updated));
       return updated;
     });
@@ -190,6 +237,7 @@ export const ShipmentProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     };
 
     setDocuments((prev) => [newDoc, ...prev]);
+    setCustomInvoiceName(file.name);
 
     try {
       const ocrRes = await ApiService.extractDocumentWithPaddleOcr(file, shipmentDetails.shipmentNumber);
@@ -206,8 +254,8 @@ export const ShipmentProvider: React.FC<{ children: React.ReactNode }> = ({ chil
                   invoiceNumber: ocrRes.extractedFields.invoiceNo || 'Unnumbered',
                   seller: ocrRes.extractedFields.sellerName || 'Not specified',
                   buyer: ocrRes.extractedFields.buyerName || 'Not specified',
-                  totalAmount: ocrRes.extractedFields.totalAmount ? `$${ocrRes.extractedFields.totalAmount.toLocaleString()}` : 'Not declared',
-                  currency: ocrRes.extractedFields.currency || 'USD'
+                  totalAmount: ocrRes.extractedFields.totalAmount ? formatMoney(ocrRes.extractedFields.totalAmount, ocrRes.extractedFields.currency) : 'Not declared',
+                  currency: ocrRes.extractedFields.currency || ''
                 }
               }
             : d
@@ -223,22 +271,27 @@ export const ShipmentProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       const extractedQty = ocrRes.extractedFields.totalQuantity || item?.quantity || 0;
       const extractedWeight = ocrRes.extractedFields.grossWeightKg || 0;
       const extractedAmount = ocrRes.extractedFields.totalAmount || 0;
-      const extractedCurrency = ocrRes.extractedFields.currency || 'USD';
+      const extractedCurrency = ocrRes.extractedFields.currency || '';
       const extractedSeller = ocrRes.extractedFields.sellerName || '';
       const extractedBuyer = ocrRes.extractedFields.buyerName || '';
+      const extractedOrigin = ocrRes.extractedFields.originCountry || ocrRes.extractedFields.allFields?.["origin_country"] || '';
+      const extractedDest = ocrRes.extractedFields.destinationCountry || ocrRes.extractedFields.allFields?.["destination_country"] || '';
+
+      setIsOriginManual(false);
+      setIsDestinationManual(false);
 
       setShipmentDetails({
         shipmentNumber: shipNum,
         productDescription: extractedDesc,
         quantity: extractedQty,
         totalWeight: extractedWeight,
-        length: 40,
-        width: 30,
-        height: 25,
+        length: 0,
+        width: 0,
+        height: 0,
         declaredValue: extractedAmount,
         currency: extractedCurrency,
-        originCountry: ocrRes.extractedFields.allFields?.["origin_country"] || 'India',
-        destinationCountry: ocrRes.extractedFields.allFields?.["destination_country"] || 'USA',
+        originCountry: extractedOrigin,
+        destinationCountry: extractedDest,
         invoiceNumber: ocrRes.extractedFields.invoiceNo || '',
         seller: extractedSeller,
         buyer: extractedBuyer
@@ -258,19 +311,23 @@ export const ShipmentProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const triggerRevalidation = async () => {
     setIsValidating(true);
     try {
-      const qwenRes = await ApiService.runQwenComplianceAnalysis(shipmentDetails, lastExtractedFields);
+      const qwenRes = await ApiService.runQwenComplianceAnalysis(shipmentDetails, lastExtractedFields, {
+        originManual: isOriginManual,
+        destManual: isDestinationManual
+      });
       setIssues(qwenRes.issues);
+      setAiNotes(qwenRes.aiNotes || []);
       if (qwenRes.issues.length > 0) {
         setSelectedIssueId(qwenRes.issues[0].id);
       }
 
-      // Sync audit records from issues
+      // Sync audit records accurately (keep passed checks as 'Passed', open notices as 'Needs note')
       const records: AuditRecord[] = qwenRes.issues.map((i) => ({
         field: i.displayName,
         original: i.enteredValue,
-        corrected: i.status === 'corrected' ? i.invoiceValue : (i.status === 'ignored' ? `${i.enteredValue} retained` : 'Pending review'),
-        status: i.status === 'corrected' ? 'Corrected' : (i.status === 'ignored' ? 'Needs note' : 'Needs note'),
-        statusType: i.status === 'corrected' ? 'success' : 'warning',
+        corrected: i.severity === 'passed' ? i.invoiceValue : (i.status === 'corrected' ? i.invoiceValue : (i.status === 'ignored' ? `${i.enteredValue} retained` : 'Pending review')),
+        status: i.severity === 'passed' ? 'Passed' : (i.status === 'corrected' ? 'Corrected' : 'Needs note'),
+        statusType: i.severity === 'passed' || i.status === 'corrected' ? 'success' : 'warning',
         note: i.field.includes('weight') ? exceptionReason : undefined
       }));
       setAuditRecords(records);
@@ -289,50 +346,58 @@ export const ShipmentProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   // Issue Action: Accept Fix
   const acceptFix = async (issueId: string) => {
+    let backendResult: any = null;
     try {
-      const backendResult = await ApiService.applyFix(shipmentDetails.shipmentNumber, issueId);
-      if (backendResult?.issues && Array.isArray(backendResult.issues)) {
+      backendResult = await ApiService.applyFix(shipmentDetails.shipmentNumber, issueId);
+      if (Array.isArray(backendResult?.issues) && backendResult.issues.length > 0) {
         setIssues(backendResult.issues);
       }
     } catch {
       // Offline fallback
     }
 
-    setIssues((prev) =>
-      prev.map((iss) => {
-        if (iss.id === issueId) {
-          const cleanValue = iss.invoiceValue.replace(/[^\d.]/g, '');
+    const extractSuggested = (iss: ValidationIssue) => {
+      if (iss.invoiceValue !== 'Missing' && iss.invoiceValue !== 'Missing / $0.00' && iss.invoiceValue !== 'Not in document') return iss.invoiceValue;
+      const hsM = iss.suggestedCorrection?.match(/\b\d{4}(?:\.\d{2,4})?\b/);
+      if (hsM) return hsM[0];
+      return iss.suggestedCorrection || 'Verified';
+    };
 
-          // Update underlying shipment details
-          if (iss.field === 'declared_value' && cleanValue) {
-            setShipmentDetails((s) => ({ ...s, declaredValue: parseFloat(cleanValue) }));
-          } else if (iss.field === 'gross_weight' && cleanValue) {
-            setShipmentDetails((s) => ({ ...s, totalWeight: parseFloat(cleanValue) }));
-          } else if (iss.field === 'quantity' && cleanValue) {
-            setShipmentDetails((s) => ({ ...s, quantity: parseInt(cleanValue, 10) }));
+    if (!Array.isArray(backendResult?.issues) || backendResult.issues.length === 0) {
+      setIssues((prev) =>
+        prev.map((iss) => {
+          if (iss.id === issueId) {
+            const resolvedValue = extractSuggested(iss);
+            const cleanValue = resolvedValue.replace(/[^\d.]/g, '');
+
+            if (iss.field === 'declared_value' && cleanValue) {
+              setShipmentDetails((s) => ({ ...s, declaredValue: parseFloat(cleanValue) }));
+            } else if (iss.field === 'gross_weight' && cleanValue) {
+              setShipmentDetails((s) => ({ ...s, totalWeight: parseFloat(cleanValue) }));
+            } else if (iss.field === 'quantity' && cleanValue) {
+              setShipmentDetails((s) => ({ ...s, quantity: parseInt(cleanValue, 10) }));
+            }
+
+            return {
+              ...iss,
+              status: 'corrected',
+              enteredValue: resolvedValue,
+              isBlocking: false
+            };
           }
-
-          const resolvedValue = iss.invoiceValue !== 'Missing' ? iss.invoiceValue : '8482.10';
-
-          return {
-            ...iss,
-            status: 'corrected',
-            enteredValue: resolvedValue,
-            isBlocking: false
-          };
-        }
-        return iss;
-      })
-    );
+          return iss;
+        })
+      );
+    }
 
     // Update Audit Trail
     setAuditRecords((prev) =>
       prev.map((rec) => {
-        const matchingIssue = issues.find((i) => i.id === issueId);
+        const matchingIssue = (Array.isArray(backendResult?.issues) && backendResult.issues.length > 0 ? backendResult.issues : issues).find((i: ValidationIssue) => i.id === issueId);
         if (matchingIssue && rec.field === matchingIssue.displayName) {
           return {
             ...rec,
-            corrected: matchingIssue.invoiceValue !== 'Missing' ? matchingIssue.invoiceValue : '8482.10',
+            corrected: backendResult?.issues?.length ? matchingIssue.enteredValue : extractSuggested(matchingIssue),
             status: 'Corrected',
             statusType: 'success'
           };
@@ -344,37 +409,47 @@ export const ShipmentProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   // Issue Action: Edit Manually
   const editManually = async (issueId: string, customValue: string) => {
+    let backendResult: any = null;
     try {
-      const backendResult = await ApiService.editManually(shipmentDetails.shipmentNumber, issueId, customValue);
-      if (backendResult?.issues && Array.isArray(backendResult.issues)) {
+      backendResult = await ApiService.editManually(shipmentDetails.shipmentNumber, issueId, customValue);
+      if (Array.isArray(backendResult?.issues) && backendResult.issues.length > 0) {
         setIssues(backendResult.issues);
       }
     } catch {
       // Offline fallback
     }
 
-    setIssues((prev) =>
-      prev.map((iss) => {
-        if (iss.id === issueId) {
-          const cleanNum = customValue.replace(/[^\d.]/g, '');
-          if (iss.field === 'declared_value' && cleanNum) {
-            setShipmentDetails((s) => ({ ...s, declaredValue: parseFloat(cleanNum) }));
-          } else if (iss.field === 'gross_weight' && cleanNum) {
-            setShipmentDetails((s) => ({ ...s, totalWeight: parseFloat(cleanNum) }));
-          } else if (iss.field === 'quantity' && cleanNum) {
-            setShipmentDetails((s) => ({ ...s, quantity: parseInt(cleanNum, 10) }));
-          }
+    const targetIssue = issues.find((i) => i.id === issueId);
+    if (targetIssue) {
+      const cleanNum = customValue.replace(/[^\d.]/g, '');
+      if (targetIssue.field === 'declared_value' && cleanNum) {
+        setShipmentDetails((s) => ({ ...s, declaredValue: parseFloat(cleanNum) }));
+      } else if (targetIssue.field === 'gross_weight' && cleanNum) {
+        setShipmentDetails((s) => ({ ...s, totalWeight: parseFloat(cleanNum) }));
+      } else if (targetIssue.field === 'quantity' && cleanNum) {
+        setShipmentDetails((s) => ({ ...s, quantity: parseInt(cleanNum, 10) }));
+      } else if (targetIssue.field === 'seller_company' || targetIssue.field === 'seller_name') {
+        setShipmentDetails((s) => ({ ...s, seller: customValue }));
+      } else if (targetIssue.field === 'buyer_company' || targetIssue.field === 'buyer_name') {
+        setShipmentDetails((s) => ({ ...s, buyer: customValue }));
+      }
+    }
 
-          return {
-            ...iss,
-            status: 'updated',
-            enteredValue: customValue,
-            isBlocking: false
-          };
-        }
-        return iss;
-      })
-    );
+    if (!Array.isArray(backendResult?.issues) || backendResult.issues.length === 0) {
+      setIssues((prev) =>
+        prev.map((iss) => {
+          if (iss.id === issueId) {
+            return {
+              ...iss,
+              status: 'updated',
+              enteredValue: customValue,
+              isBlocking: false
+            };
+          }
+          return iss;
+        })
+      );
+    }
 
     setAuditRecords((prev) =>
       prev.map((rec) => {
@@ -396,7 +471,7 @@ export const ShipmentProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const ignoreIssue = async (issueId: string) => {
     try {
       const backendResult = await ApiService.ignoreIssue(shipmentDetails.shipmentNumber, issueId);
-      if (backendResult?.issues && Array.isArray(backendResult.issues)) {
+      if (Array.isArray(backendResult?.issues) && backendResult.issues.length > 0) {
         setIssues(backendResult.issues);
       }
     } catch {
@@ -452,49 +527,117 @@ export const ShipmentProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     );
   };
 
+  const formatLocalDateTime = (d: Date) => {
+    const pad = (n: number) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  };
+
+  const getNextLocalReportId = () => {
+    let maxSeq = 0;
+    for (const r of reports) {
+      const m = (r.reportId || '').match(/^RPT-(\d+)$/);
+      if (m) {
+        const n = parseInt(m[1], 10);
+        if (n > maxSeq) maxSeq = n;
+      }
+    }
+    return `RPT-${maxSeq + 1}`;
+  };
+
   const submitForCustomsClearance = async () => {
     setIsSubmitting(true);
     try {
+      const localDateTime = formatLocalDateTime(new Date());
+      const resolvedInvoiceName = customInvoiceName.trim() || documents[0]?.fileName || `${shipmentDetails.invoiceNumber || 'uploaded_document'}`;
+      const origRoute = shipmentDetails.originCountry
+        ? `${shipmentDetails.originCountry}${isOriginManual ? ' (Manual)' : ''}`
+        : 'Unspecified';
+      const destRoute = shipmentDetails.destinationCountry
+        ? `${shipmentDetails.destinationCountry}${isDestinationManual ? ' (Manual)' : ''}`
+        : 'Unspecified';
+
+      const snapshotPayload = {
+        invoiceName: resolvedInvoiceName,
+        originCountry: shipmentDetails.originCountry || '',
+        destinationCountry: shipmentDetails.destinationCountry || '',
+        originManual: isOriginManual,
+        destinationManual: isDestinationManual,
+        generatedDateTime: localDateTime,
+        readinessScore,
+        criticalIssues: criticalCount,
+        warnings: warningsCount,
+        passedChecks: checksPassedCount,
+        issues: issues.map((i) => ({
+          id: i.id,
+          field: i.field,
+          displayName: i.displayName,
+          severity: i.severity,
+          invoiceValue: i.invoiceValue,
+          enteredValue: i.enteredValue,
+          title: i.title,
+          description: i.description,
+          whyItMatters: i.whyItMatters,
+          correctionGuidance: i.correctionGuidance,
+          suggestedCorrection: i.suggestedCorrection,
+          sourceReference: i.sourceReference,
+          status: i.status,
+          isBlocking: Boolean(i.isBlocking),
+          boxId: i.boxId || null
+        })),
+        exceptionReason: exceptionReason || undefined,
+        aiNotes: aiNotes.length > 0 ? aiNotes : ['Document analyzed cleanly without rigid mandatory blocks.'],
+        seller: shipmentDetails.seller || 'Not specified',
+        buyer: shipmentDetails.buyer || 'Not specified',
+        lineItems: shipmentDetails.productDescription || 'Not specified'
+      };
+
       const res = await ApiService.submitCustomsClearance(
         shipmentDetails.shipmentNumber || '0412',
         [
           {
             field: 'gross_weight',
             reason: exceptionReason || 'Verified shipment documentation',
-            savedAt: new Date().toISOString(),
-            author: authUser?.fullName || 'Priya Sharma'
+            savedAt: localDateTime,
+            author: authUser?.fullName || 'Verified Broker / Shipper'
           }
         ],
-        auditRecords
+        auditRecords,
+        snapshotPayload
       );
 
       setSubmissionRef(res.submissionReference);
       setIsSubmitted(true);
 
-      // Create new dynamic report and persist
-      const newReport: ReportItem = {
-        id: `rpt-${Date.now()}`,
-        reportId: `RPT-${shipmentDetails.shipmentNumber || '0412'}`,
-        shipmentId: `#${shipmentDetails.shipmentNumber || '0412'}`,
-        invoiceName: documents[0]?.fileName || `${shipmentDetails.invoiceNumber || 'commercial_invoice'}.pdf`,
-        generatedDateTime: new Date().toISOString().replace('T', ' ').slice(0, 16),
-        route: `${shipmentDetails.originCountry || 'India'} → ${shipmentDetails.destinationCountry || 'USA'}`,
-        status: criticalCount > 0 ? 'Failed' : (warningsCount > 0 ? 'Needs Review' : 'Passed'),
-        issuesCount: criticalCount + warningsCount,
-        seller: shipmentDetails.seller || 'Apex Global Exports',
-        buyer: shipmentDetails.buyer || 'TransGlobal Logistics Inc.',
-        lineItems: shipmentDetails.productDescription || 'Commercial Merchandise Cargo',
-        readinessScore: readinessScore,
-        criticalIssues: criticalCount,
-        warnings: warningsCount,
-        passedChecks: checksPassedCount,
-        detectedIssues: issues.map((i) => `${i.displayName}: entered ${i.enteredValue} vs invoice ${i.invoiceValue}`),
-        suggestedCorrections: ['Ready for customs brokerage electronic entry (ACE/CDS).'],
-        auditRecords: auditRecords,
-        submissionReference: res.submissionReference
-      };
-
-      addReport(newReport);
+      if (res.report && res.report.reportId) {
+        addReport(res.report);
+      } else {
+        const nextId = getNextLocalReportId();
+        const detectedIssues = issues
+          .filter((i) => i.severity !== 'passed' || i.status !== 'open')
+          .map((i) => `[${i.status === 'open' ? `UNRESOLVED ${i.severity.toUpperCase()}` : i.status.toUpperCase()}] ${i.displayName}: Invoice='${i.invoiceValue}' | Final='${i.enteredValue}'`);
+        const newReport: ReportItem = {
+          id: nextId,
+          reportId: nextId,
+          shipmentId: `#${shipmentDetails.shipmentNumber || '0412'}`,
+          invoiceName: resolvedInvoiceName,
+          generatedDateTime: localDateTime,
+          route: `${origRoute} → ${destRoute}`,
+          status: criticalCount > 0 ? 'Failed' : (warningsCount > 0 ? 'Needs Review' : 'Passed'),
+          issuesCount: criticalCount + warningsCount,
+          seller: shipmentDetails.seller || 'Not specified',
+          buyer: shipmentDetails.buyer || 'Not specified',
+          lineItems: shipmentDetails.productDescription || 'Not specified',
+          readinessScore: readinessScore,
+          criticalIssues: criticalCount,
+          warnings: warningsCount,
+          passedChecks: checksPassedCount,
+          detectedIssues: detectedIssues.length > 0 ? detectedIssues : ['All validation checks cleared successfully.'],
+          suggestedCorrections: aiNotes.length > 0 ? aiNotes : ['Document analyzed cleanly without rigid mandatory blocks.'],
+          auditRecords: auditRecords,
+          submissionReference: res.submissionReference
+        };
+        addReport(newReport);
+      }
     } finally {
       setIsSubmitting(false);
     }
@@ -526,6 +669,13 @@ export const ShipmentProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
         shipmentDetails,
         updateShipmentDetails,
+        isOriginManual,
+        isDestinationManual,
+        setManualOriginCountry,
+        setManualDestinationCountry,
+        customInvoiceName,
+        setCustomInvoiceName,
+        aiNotes,
 
         documents,
         addDocument,
@@ -551,10 +701,13 @@ export const ShipmentProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         readinessScore,
         criticalCount,
         warningsCount,
+        ignoredCount,
+        resolvedCount,
         checksPassedCount,
 
         reports,
         addReport,
+        deleteReport,
 
         lastExtractedFields,
 

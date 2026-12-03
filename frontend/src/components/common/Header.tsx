@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+﻿import React, { useState, useEffect } from 'react';
 import { Package, BarChart3, HelpCircle, ChevronDown, User, LogOut, Database } from 'lucide-react';
 import { useShipment } from '../../context/ShipmentContext';
 import { ApiService } from '../../services/api';
@@ -26,10 +26,10 @@ export const Header: React.FC = () => {
 
   const userInitials = authUser?.fullName
     ? authUser.fullName.split(' ').map((n: string) => n[0]).join('').slice(0, 2).toUpperCase()
-    : 'PS';
+    : 'US';
 
   return (
-    <header className="bg-ups-brown text-white sticky top-0 z-50 shadow-md">
+    <header className="bg-cb-brown text-white sticky top-0 z-50 shadow-md">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex items-center justify-between h-16">
           {/* Brand Logo & Name */}
@@ -37,13 +37,13 @@ export const Header: React.FC = () => {
             className="flex items-center space-x-3 cursor-pointer group"
             onClick={() => { setActiveNavTab('shipments'); setStep(1); }}
           >
-            {/* UPS Shield Graphic */}
-            <div className="w-10 h-10 bg-ups-gold rounded-lg flex items-center justify-center font-extrabold text-ups-brown text-sm tracking-tighter shadow-inner transition-transform group-hover:scale-105">
-              <span>ups</span>
+            {/* Brand Emblem */}
+            <div className="w-10 h-10 bg-cb-gold rounded-lg flex items-center justify-center font-extrabold text-cb-brown text-sm tracking-tighter shadow-inner transition-transform group-hover:scale-105">
+              <span>CB</span>
             </div>
             <div className="flex flex-col">
               <span className="text-xl font-bold tracking-tight text-white flex items-center gap-1.5">
-                CrossBorder <span className="text-ups-gold">Ready</span>
+                CrossBorder <span className="text-cb-gold">Ready</span>
               </span>
               <span className="text-[10px] text-amber-200/70 tracking-widest uppercase font-medium">
                 AI Customs Clearance Engine
@@ -71,7 +71,7 @@ export const Header: React.FC = () => {
               onClick={() => setActiveNavTab('shipments')}
               className={`flex items-center space-x-1.5 px-3 py-1.5 rounded-lg text-sm font-semibold transition-all ${
                 activeNavTab === 'shipments'
-                  ? 'bg-ups-gold text-ups-brown shadow-sm'
+                  ? 'bg-cb-gold text-cb-brown shadow-sm'
                   : 'text-amber-100/90 hover:text-white hover:bg-white/10'
               }`}
             >
@@ -83,14 +83,14 @@ export const Header: React.FC = () => {
               onClick={() => setActiveNavTab('reports')}
               className={`relative flex items-center space-x-1.5 px-3 py-1.5 rounded-lg text-sm font-medium transition-all ${
                 activeNavTab === 'reports'
-                  ? 'bg-ups-gold text-ups-brown font-semibold shadow-sm'
+                  ? 'bg-cb-gold text-cb-brown font-semibold shadow-sm'
                   : 'text-amber-100/90 hover:text-white hover:bg-white/10'
               }`}
             >
               <BarChart3 className="w-4 h-4" />
               <span>Reports</span>
               {activeNavTab === 'reports' && (
-                <span className="absolute -bottom-2 left-0 right-0 h-0.5 bg-ups-gold hidden sm:block" />
+                <span className="absolute -bottom-2 left-0 right-0 h-0.5 bg-cb-gold hidden sm:block" />
               )}
             </button>
 
@@ -98,14 +98,14 @@ export const Header: React.FC = () => {
               onClick={() => setActiveNavTab('help')}
               className={`relative flex items-center space-x-1.5 px-3 py-1.5 rounded-lg text-sm font-medium transition-all ${
                 activeNavTab === 'help'
-                  ? 'bg-ups-gold text-ups-brown font-semibold shadow-sm'
+                  ? 'bg-cb-gold text-cb-brown font-semibold shadow-sm'
                   : 'text-amber-100/90 hover:text-white hover:bg-white/10'
               }`}
             >
               <HelpCircle className="w-4 h-4" />
               <span>Help</span>
               {activeNavTab === 'help' && (
-                <span className="absolute -bottom-2 left-0 right-0 h-0.5 bg-ups-gold hidden sm:block" />
+                <span className="absolute -bottom-2 left-0 right-0 h-0.5 bg-cb-gold hidden sm:block" />
               )}
             </button>
 
@@ -115,12 +115,12 @@ export const Header: React.FC = () => {
                 onClick={() => setShowAccountMenu(!showAccountMenu)}
                 className={`flex items-center space-x-2 text-sm py-1.5 px-2.5 rounded-lg transition-colors ${
                   activeNavTab === 'account'
-                    ? 'bg-ups-gold text-ups-brown font-semibold shadow-sm'
+                    ? 'bg-cb-gold text-cb-brown font-semibold shadow-sm'
                     : 'text-amber-100 hover:text-white hover:bg-white/10'
                 }`}
               >
                 <div className={`w-7 h-7 rounded-full font-bold text-xs flex items-center justify-center ${
-                  activeNavTab === 'account' ? 'bg-ups-brown text-white' : 'bg-white text-ups-brown'
+                  activeNavTab === 'account' ? 'bg-cb-brown text-white' : 'bg-white text-cb-brown'
                 }`}>
                   {userInitials}
                 </div>
@@ -131,8 +131,8 @@ export const Header: React.FC = () => {
               {showAccountMenu && (
                 <div className="absolute right-0 mt-2 w-64 rounded-2xl bg-white text-gray-800 shadow-2xl border border-gray-100 py-2 z-50 text-xs">
                   <div className="px-4 py-2 border-b border-gray-100">
-                    <p className="font-bold text-gray-900 text-sm">{authUser?.fullName || 'Priya Sharma'}</p>
-                    <p className="text-[11px] text-gray-500 truncate">{authUser?.email || 'priya.sharma@meridiantrade.co.uk'}</p>
+                    <p className="font-bold text-gray-900 text-sm">{authUser?.fullName || 'Active Shipper'}</p>
+                    <p className="text-[11px] text-gray-500 truncate">{authUser?.email || 'shipper@customs-ready.com'}</p>
                     <span className="inline-block mt-1 text-[10px] font-semibold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200">
                       ✓ {authUser?.role || 'Verified Shipper'}
                     </span>

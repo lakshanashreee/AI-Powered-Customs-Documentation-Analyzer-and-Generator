@@ -1,0 +1,27 @@
+{
+  "trained_at": "2026-12-03T19:06:36.830804+00:00",
+  "hs_classifier": {
+    "algorithm": "FeatureUnion(Word+Char TF-IDF) + Calibrated LinearSVC",
+    "training_samples": 2240,
+    "hs_classes_covered": 47,
+    "cv_5fold_accuracy": 1.0
+  },
+  "clearance_risk_model": {
+    "algorithm": "GradientBoostingClassifier (140 trees)",
+    "real_dataset_csv_rows_sampled": 15000,
+    "cv_5fold_accuracy": 0.9755,
+    "feature_importances": {
+      "has_hs_code": 0.3005,
+      "has_seller": 0.1566,
+      "has_buyer": 0.0838,
+      "has_description": 0.0112,
+      "log_declared_value": 0.0101,
+      "log_gross_weight": 0.1867,
+      "log_quantity": 0.0981,
+      "log_unit_price": 0.0106,
+      "log_value_per_kg": 0.0103,
+      "valid_currency": 0.0327,
+      "restricted_or_dg_cargo": 0.0994
+    }
+  }
+}

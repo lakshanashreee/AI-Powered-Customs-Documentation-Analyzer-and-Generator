@@ -26,7 +26,7 @@ public class PaddleOcrExtractionService : IOcrExtractionService
     public async Task<PaddleOcrExtractionResponse> ExtractInvoiceAsync(IFormFile file, CancellationToken cancellationToken = default)
     {
         var sw = Stopwatch.StartNew();
-        var endpoint = _configuration["AiServices:PaddleOcrEndpoint"];
+        var endpoint = _configuration["AiServices:PaddleOcrEndpoint"] ?? "http://127.0.0.1:8000/ocr";
 
         _logger.LogInformation("Processing dynamic schema-less OCR extraction for file: {FileName} ({Length} bytes)", file.FileName, file.Length);
 
@@ -40,7 +40,7 @@ public class PaddleOcrExtractionService : IOcrExtractionService
                 content.Add(new StreamContent(stream), "file", file.FileName);
 
                 using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-                cts.CancelAfter(TimeSpan.FromSeconds(3));
+                cts.CancelAfter(TimeSpan.FromSeconds(30));
 
                 var response = await _httpClient.PostAsync(endpoint, content, cts.Token);
                 if (response.IsSuccessStatusCode)

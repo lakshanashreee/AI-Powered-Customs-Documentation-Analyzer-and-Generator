@@ -1,4 +1,4 @@
-import React from 'react';
+﻿import React from 'react';
 import { Header } from './components/common/Header';
 import { Stepper } from './components/common/Stepper';
 import { Step1UploadDetails } from './components/step1_upload/Step1UploadDetails';
@@ -21,7 +21,7 @@ export const AppContent: React.FC = () => {
   }
 
   return (
-    <div className="min-h-screen flex flex-col bg-ups-bg-page text-gray-900 font-sans selection:bg-ups-gold selection:text-black">
+    <div className="min-h-screen flex flex-col bg-cb-bg-page text-gray-900 font-sans selection:bg-cb-gold selection:text-black">
       {/* Top Header */}
       <Header />
 
@@ -61,7 +61,7 @@ export const AppContent: React.FC = () => {
       <footer className="bg-white border-t border-gray-200 py-4 px-6 text-center text-xs text-gray-400">
         <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <span className="font-bold text-ups-brown">UPS CrossBorder Ready</span>
+            <span className="font-bold text-cb-brown">CrossBorder Ready</span>
             <span>·</span>
             <span>AI Customs Documentation Analyzer & Generator</span>
           </div>

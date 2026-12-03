@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+﻿import React, { useRef, useState } from 'react';
 import {
   Upload,
   FileText,
@@ -18,10 +18,12 @@ import {
   Tag,
   Loader2,
   Search,
-  Table as TableIcon
+  Table as TableIcon,
+  Pencil
 } from 'lucide-react';
 import { useShipment } from '../../context/ShipmentContext';
 import { ExtractedCustomsField } from '../../types';
+import { formatMoney } from '../../utils/currency';
 
 export const Step1UploadDetails: React.FC = () => {
   const {
@@ -30,8 +32,18 @@ export const Step1UploadDetails: React.FC = () => {
     addDocument,
     removeDocument,
     setStep,
-    lastExtractedFields
+    lastExtractedFields,
+    isOriginManual,
+    isDestinationManual,
+    setManualOriginCountry,
+    setManualDestinationCountry,
+    customInvoiceName,
+    setCustomInvoiceName
   } = useShipment();
+
+  const [editingOrigin, setEditingOrigin] = useState(false);
+  const [editingDest, setEditingDest] = useState(false);
+  const [editingInvoiceName, setEditingInvoiceName] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [isDragging, setIsDragging] = useState(false);
@@ -97,10 +109,12 @@ CA02,0140105686,SYSC Logistics LLC,,2020.0,2960623488.0,2020-03-30,2020-03-30,20
     return matchesCat && matchesSearch;
   });
 
-  const categories = ['All', 'Compliance', 'Financial', 'Logistics', 'Parties', 'Identification', 'Custom'];
+  const categories = ['All', 'Products', 'Compliance', 'Financial', 'Logistics', 'Parties', 'Identification', 'Custom'];
 
   const getCategoryBadgeClass = (cat: string) => {
     switch (cat) {
+      case 'Products':
+        return 'bg-indigo-50 text-indigo-700 border-indigo-200';
       case 'Compliance':
         return 'bg-purple-50 text-purple-700 border-purple-200';
       case 'Financial':
@@ -122,7 +136,7 @@ CA02,0140105686,SYSC Logistics LLC,,2020.0,2960623488.0,2020-03-30,2020-03-30,20
       <div className="bg-white rounded-3xl p-6 sm:p-7 border border-gray-200/90 shadow-card flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="flex items-center gap-4">
           <div className="w-12 h-12 rounded-2xl bg-amber-50 border border-amber-200 flex items-center justify-center text-amber-700 shadow-xs flex-shrink-0">
-            <Sparkles className="w-6 h-6 text-ups-gold-dark" />
+            <Sparkles className="w-6 h-6 text-cb-gold-dark" />
           </div>
 
           <div>
@@ -176,7 +190,7 @@ CA02,0140105686,SYSC Logistics LLC,,2020.0,2960623488.0,2020-03-30,2020-03-30,20
               onClick={handleLoadSampleCsv}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-amber-200 bg-amber-50 hover:bg-amber-100 text-amber-900 text-xs font-semibold shadow-xs transition-colors"
             >
-              <FileSpreadsheet className="w-3.5 h-3.5 text-ups-gold-dark" />
+              <FileSpreadsheet className="w-3.5 h-3.5 text-cb-gold-dark" />
               <span>Sample Invoice (CSV)</span>
             </button>
             <button
@@ -198,8 +212,8 @@ CA02,0140105686,SYSC Logistics LLC,,2020.0,2960623488.0,2020-03-30,2020-03-30,20
           onClick={() => fileInputRef.current?.click()}
           className={`border-2 border-dashed rounded-3xl p-8 sm:p-10 text-center cursor-pointer transition-all duration-200 flex flex-col items-center justify-center relative overflow-hidden ${
             isDragging
-              ? 'border-ups-gold bg-amber-50/70 scale-[0.99]'
-              : 'border-gray-300 hover:border-ups-gold/80 hover:bg-amber-50/20'
+              ? 'border-cb-gold bg-amber-50/70 scale-[0.99]'
+              : 'border-gray-300 hover:border-cb-gold/80 hover:bg-amber-50/20'
           }`}
         >
           <input
@@ -211,7 +225,7 @@ CA02,0140105686,SYSC Logistics LLC,,2020.0,2960623488.0,2020-03-30,2020-03-30,20
           />
 
           <div className="w-16 h-16 rounded-2xl bg-amber-50 border border-amber-200 flex items-center justify-center text-gray-800 mb-3 shadow-inner">
-            <Upload className="w-8 h-8 text-ups-brown" />
+            <Upload className="w-8 h-8 text-cb-brown" />
           </div>
 
           <h3 className="text-sm font-bold text-gray-900">
@@ -223,7 +237,7 @@ CA02,0140105686,SYSC Logistics LLC,,2020.0,2960623488.0,2020-03-30,2020-03-30,20
 
           <button
             type="button"
-            className="mt-4 px-5 py-2 rounded-xl bg-ups-gold hover:bg-ups-gold-hover text-ups-brown font-extrabold text-xs shadow-sm transition-all"
+            className="mt-4 px-5 py-2 rounded-xl bg-cb-gold hover:bg-cb-gold-hover text-cb-brown font-extrabold text-xs shadow-sm transition-all"
             onClick={(e) => {
               e.stopPropagation();
               fileInputRef.current?.click();
@@ -246,7 +260,7 @@ CA02,0140105686,SYSC Logistics LLC,,2020.0,2960623488.0,2020-03-30,2020-03-30,20
                   className="flex items-center justify-between p-3.5 rounded-2xl border border-gray-200 bg-gray-50/60 text-xs"
                 >
                   <div className="flex items-center space-x-3">
-                    <div className="w-9 h-9 rounded-xl bg-amber-100 flex items-center justify-center text-ups-brown">
+                    <div className="w-9 h-9 rounded-xl bg-amber-100 flex items-center justify-center text-cb-brown">
                       {doc.fileName.endsWith('.pdf') ? (
                         <FileText className="w-5 h-5 text-red-600" />
                       ) : doc.fileName.endsWith('.csv') || doc.fileName.endsWith('.tsv') ? (
@@ -310,7 +324,7 @@ CA02,0140105686,SYSC Logistics LLC,,2020.0,2960623488.0,2020-03-30,2020-03-30,20
               <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-4 border-b border-gray-200/80">
                 <div className="flex items-center gap-2.5">
                   <div className="w-7 h-7 rounded-xl bg-amber-100 text-amber-900 flex items-center justify-center">
-                    <Sparkles className="w-4 h-4 text-ups-gold-dark" />
+                    <Sparkles className="w-4 h-4 text-cb-gold-dark" />
                   </div>
                   <div>
                     <h3 className="text-sm font-extrabold text-gray-950 flex items-center gap-2">
@@ -371,90 +385,246 @@ CA02,0140105686,SYSC Logistics LLC,,2020.0,2960623488.0,2020-03-30,2020-03-30,20
 
               {/* TAB 1: Core Customs Summary Cards */}
               {activeTab === 'summary' && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 text-xs">
-                  {/* 1. Commercial Invoice # */}
-                  <div className="bg-white p-4 rounded-2xl border border-gray-200 shadow-xs space-y-1">
-                    <span className="text-[10px] uppercase font-bold text-gray-400 flex items-center gap-1">
-                      <Tag className="w-3 h-3 text-gray-400" />
-                      Invoice Number
-                    </span>
-                    <span className="text-sm font-extrabold text-gray-950 block">
-                      {shipmentDetails.invoiceNumber || `INV-${shipmentDetails.shipmentNumber}`}
-                    </span>
-                    <span className="text-[11px] text-gray-500 block">
-                      Shipment Ref: #{shipmentDetails.shipmentNumber}
-                    </span>
+                <div className="space-y-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 text-xs">
+                    {/* 1. Commercial Invoice # & Optional Stored Invoice Name */}
+                    <div className="bg-white p-4 rounded-2xl border border-gray-200 shadow-xs space-y-1.5">
+                      <span className="text-[10px] uppercase font-bold text-gray-400 flex items-center gap-1">
+                        <Tag className="w-3 h-3 text-gray-400" />
+                        Invoice / Document Number
+                      </span>
+                      <span className="text-sm font-extrabold text-gray-950 block">
+                        {shipmentDetails.invoiceNumber || (
+                          <span className="text-gray-400 font-medium italic text-xs">Not listed</span>
+                        )}
+                      </span>
+                      <span className="text-[11px] text-gray-500 block">
+                        Date: {lastExtractedFields?.invoiceDate || 'Not listed'}
+                      </span>
+                      <div className="pt-1 border-t border-gray-100">
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="text-[10px] font-semibold text-gray-500">
+                            Rename Invoice Name:
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setEditingInvoiceName(!editingInvoiceName)}
+                            className="text-[10px] font-semibold text-cb-brown hover:underline flex items-center gap-0.5"
+                          >
+                            <Pencil className="w-2.5 h-2.5" />
+                            {editingInvoiceName ? 'Done' : 'Rename (Optional)'}
+                          </button>
+                        </div>
+                        {editingInvoiceName ? (
+                          <input
+                            type="text"
+                            value={customInvoiceName}
+                            onChange={(e) => setCustomInvoiceName(e.target.value)}
+                            placeholder="Optional — enter custom name for reports"
+                            className="mt-1 w-full px-2.5 py-1.5 rounded-lg border border-gray-200 focus:border-cb-gold outline-none text-[11px] text-gray-800 bg-gray-50/60"
+                          />
+                        ) : (
+                          <span className="text-[11px] font-semibold text-gray-700 block mt-0.5 truncate" title={customInvoiceName || activeDoc?.fileName}>
+                            {customInvoiceName || activeDoc?.fileName || 'Default filename'}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* 2. Exporter / Seller + Optional Manual Source/Origin */}
+                    <div className="bg-white p-4 rounded-2xl border border-gray-200 shadow-xs space-y-1.5">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[10px] uppercase font-bold text-gray-400 flex items-center gap-1">
+                          <Building className="w-3 h-3 text-gray-400" />
+                          Exporter / Seller
+                        </span>
+                        {isOriginManual && (
+                          <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">
+                            Manual
+                          </span>
+                        )}
+                      </div>
+                      <span className="text-sm font-extrabold text-gray-950 block truncate">
+                        {shipmentDetails.seller || (
+                          <span className="text-gray-500 font-medium italic text-xs">
+                            Not in document (Optional)
+                          </span>
+                        )}
+                      </span>
+                      {lastExtractedFields?.sellerAddress && (
+                        <span className="text-[11px] text-gray-500 block truncate" title={lastExtractedFields.sellerAddress}>
+                          {lastExtractedFields.sellerAddress}
+                        </span>
+                      )}
+                      <div className="pt-1 border-t border-gray-100">
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="text-[10px] font-semibold text-gray-500">
+                            Source / Origin:
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setEditingOrigin(!editingOrigin)}
+                            className="text-[10px] font-semibold text-cb-brown hover:underline flex items-center gap-0.5"
+                          >
+                            <Pencil className="w-2.5 h-2.5" />
+                            {editingOrigin ? 'Done' : (shipmentDetails.originCountry ? 'Edit' : 'Add (Optional)')}
+                          </button>
+                        </div>
+                        {editingOrigin || !shipmentDetails.originCountry ? (
+                          <input
+                            type="text"
+                            value={shipmentDetails.originCountry}
+                            onChange={(e) => setManualOriginCountry(e.target.value)}
+                            placeholder="Optional — enter source place if known"
+                            className="mt-1 w-full px-2.5 py-1.5 rounded-lg border border-gray-200 focus:border-cb-gold outline-none text-[11px] text-gray-800 bg-gray-50/60"
+                          />
+                        ) : (
+                          <span className="text-[11px] font-bold text-gray-800 block mt-0.5">
+                            {shipmentDetails.originCountry}{' '}
+                            {isOriginManual && <span className="text-[10px] font-semibold text-emerald-700">(Manual)</span>}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* 3. Consignee / Buyer + Optional Manual Destination */}
+                    <div className="bg-white p-4 rounded-2xl border border-gray-200 shadow-xs space-y-1.5">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[10px] uppercase font-bold text-gray-400 flex items-center gap-1">
+                          <UserCheck className="w-3 h-3 text-gray-400" />
+                          Buyer / Customer
+                        </span>
+                        {isDestinationManual && (
+                          <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">
+                            Manual
+                          </span>
+                        )}
+                      </div>
+                      <span className="text-sm font-extrabold text-gray-950 block truncate">
+                        {shipmentDetails.buyer || (
+                          <span className="text-gray-500 font-medium italic text-xs">
+                            Not in document (Optional)
+                          </span>
+                        )}
+                      </span>
+                      {lastExtractedFields?.buyerAddress && (
+                        <span className="text-[11px] text-gray-500 block truncate" title={lastExtractedFields.buyerAddress}>
+                          {lastExtractedFields.buyerAddress}
+                        </span>
+                      )}
+                      <div className="pt-1 border-t border-gray-100">
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="text-[10px] font-semibold text-gray-500">
+                            Destination:
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setEditingDest(!editingDest)}
+                            className="text-[10px] font-semibold text-cb-brown hover:underline flex items-center gap-0.5"
+                          >
+                            <Pencil className="w-2.5 h-2.5" />
+                            {editingDest ? 'Done' : (shipmentDetails.destinationCountry ? 'Edit' : 'Add (Optional)')}
+                          </button>
+                        </div>
+                        {editingDest || !shipmentDetails.destinationCountry ? (
+                          <input
+                            type="text"
+                            value={shipmentDetails.destinationCountry}
+                            onChange={(e) => setManualDestinationCountry(e.target.value)}
+                            placeholder="Optional — enter destination if known"
+                            className="mt-1 w-full px-2.5 py-1.5 rounded-lg border border-gray-200 focus:border-cb-gold outline-none text-[11px] text-gray-800 bg-gray-50/60"
+                          />
+                        ) : (
+                          <span className="text-[11px] font-bold text-gray-800 block mt-0.5">
+                            {shipmentDetails.destinationCountry}{' '}
+                            {isDestinationManual && <span className="text-[10px] font-semibold text-emerald-700">(Manual)</span>}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* 4. Product Summary */}
+                    <div className="bg-white p-4 rounded-2xl border border-gray-200 shadow-xs space-y-1">
+                      <span className="text-[10px] uppercase font-bold text-gray-400 flex items-center gap-1">
+                        <Layers className="w-3 h-3 text-gray-400" />
+                        Extracted Products
+                      </span>
+                      <span className="text-sm font-extrabold text-gray-950 block truncate" title={shipmentDetails.productDescription}>
+                        {shipmentDetails.productDescription || (
+                          <span className="text-gray-500 font-medium italic text-xs">No line items detected</span>
+                        )}
+                      </span>
+                      <span className="text-[11px] text-gray-500 block">
+                        Items count: <strong className="text-gray-800">{lastExtractedFields?.items?.length || shipmentDetails.quantity || 0}</strong>
+                      </span>
+                    </div>
+
+                    {/* 5. Declared Value (Exact Currency) */}
+                    <div className="bg-white p-4 rounded-2xl border border-gray-200 shadow-xs space-y-1">
+                      <span className="text-[10px] uppercase font-bold text-gray-400 flex items-center gap-1">
+                        <DollarSign className="w-3 h-3 text-gray-400" />
+                        Declared Total & Currency
+                      </span>
+                      <span className="text-sm font-extrabold text-gray-950 block">
+                        {shipmentDetails.declaredValue
+                          ? formatMoney(shipmentDetails.declaredValue, shipmentDetails.currency)
+                          : 'Not detected'}
+                      </span>
+                      <span className="text-[11px] text-gray-500 block">
+                        Currency: <strong className="text-gray-800">{shipmentDetails.currency || 'Unspecified'}</strong>
+                      </span>
+                    </div>
+
+                    {/* 6. Cargo Weight */}
+                    <div className="bg-white p-4 rounded-2xl border border-gray-200 shadow-xs space-y-1">
+                      <span className="text-[10px] uppercase font-bold text-gray-400 flex items-center gap-1">
+                        <Scale className="w-3 h-3 text-gray-400" />
+                        Total Gross Weight
+                      </span>
+                      <span className="text-sm font-extrabold text-gray-950 block">
+                        {shipmentDetails.totalWeight ? `${shipmentDetails.totalWeight} kg` : 'Not in document'}
+                      </span>
+                      <span className="text-[11px] text-gray-500 block">
+                        {lastExtractedFields?.hsCode ? `HS Code: ${lastExtractedFields.hsCode}` : 'Optional weight / HS'}
+                      </span>
+                    </div>
                   </div>
 
-                  {/* 2. Exporter / Seller */}
-                  <div className="bg-white p-4 rounded-2xl border border-gray-200 shadow-xs space-y-1">
-                    <span className="text-[10px] uppercase font-bold text-gray-400 flex items-center gap-1">
-                      <Building className="w-3 h-3 text-gray-400" />
-                      Exporter / Shipper
-                    </span>
-                    <span className="text-sm font-extrabold text-gray-950 block truncate">
-                      {shipmentDetails.seller || 'Apex Industrial Supplies Ltd.'}
-                    </span>
-                    <span className="text-[11px] text-gray-500 block">
-                      Origin: {shipmentDetails.originCountry || 'India'}
-                    </span>
-                  </div>
-
-                  {/* 3. Consignee / Buyer */}
-                  <div className="bg-white p-4 rounded-2xl border border-gray-200 shadow-xs space-y-1">
-                    <span className="text-[10px] uppercase font-bold text-gray-400 flex items-center gap-1">
-                      <UserCheck className="w-3 h-3 text-gray-400" />
-                      Consignee / Importer
-                    </span>
-                    <span className="text-sm font-extrabold text-gray-950 block truncate">
-                      {shipmentDetails.buyer || 'TransGlobal Logistics Inc.'}
-                    </span>
-                    <span className="text-[11px] text-gray-500 block">
-                      Destination: {shipmentDetails.destinationCountry || 'USA'}
-                    </span>
-                  </div>
-
-                  {/* 4. Product Description & Qty */}
-                  <div className="bg-white p-4 rounded-2xl border border-gray-200 shadow-xs space-y-1">
-                    <span className="text-[10px] uppercase font-bold text-gray-400 flex items-center gap-1">
-                      <Layers className="w-3 h-3 text-gray-400" />
-                      Merchandise Line Item
-                    </span>
-                    <span className="text-sm font-extrabold text-gray-950 block truncate" title={shipmentDetails.productDescription}>
-                      {shipmentDetails.productDescription}
-                    </span>
-                    <span className="text-[11px] text-gray-500 block">
-                      Quantity: <strong className="text-gray-800">{shipmentDetails.quantity}</strong> units
-                    </span>
-                  </div>
-
-                  {/* 5. Declared Value */}
-                  <div className="bg-white p-4 rounded-2xl border border-gray-200 shadow-xs space-y-1">
-                    <span className="text-[10px] uppercase font-bold text-gray-400 flex items-center gap-1">
-                      <DollarSign className="w-3 h-3 text-gray-400" />
-                      Declared Customs Value
-                    </span>
-                    <span className="text-sm font-extrabold text-gray-950 block">
-                      ${Number(shipmentDetails.declaredValue).toLocaleString()} {shipmentDetails.currency}
-                    </span>
-                    <span className="text-[11px] text-gray-500 block">
-                      Incoterms: CIF / Port of Entry
-                    </span>
-                  </div>
-
-                  {/* 6. Cargo Weight */}
-                  <div className="bg-white p-4 rounded-2xl border border-gray-200 shadow-xs space-y-1">
-                    <span className="text-[10px] uppercase font-bold text-gray-400 flex items-center gap-1">
-                      <Scale className="w-3 h-3 text-gray-400" />
-                      Total Gross Weight
-                    </span>
-                    <span className="text-sm font-extrabold text-gray-950 block">
-                      {shipmentDetails.totalWeight} kg
-                    </span>
-                    <span className="text-[11px] text-gray-500 block">
-                      Verified Gross Mass (VGM)
-                    </span>
-                  </div>
+                  {/* Multi-Product Breakdown (Product 1, Product 2, Product 3...) */}
+                  {lastExtractedFields?.items && lastExtractedFields.items.length > 0 && (
+                    <div className="bg-white rounded-2xl p-4 border border-gray-200 shadow-xs space-y-2.5">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-bold text-gray-900 flex items-center gap-1.5">
+                          <Layers className="w-3.5 h-3.5 text-cb-gold-dark" />
+                          Extracted Products Breakdown ({lastExtractedFields.items.length})
+                        </span>
+                        <span className="text-[11px] text-gray-500">
+                          Currency: <strong>{shipmentDetails.currency || 'Document native'}</strong>
+                        </span>
+                      </div>
+                      <div className="divide-y divide-gray-100 border-t border-gray-100">
+                        {lastExtractedFields.items.map((item: any, idx: number) => (
+                          <div key={idx} className="py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+                            <div className="flex items-center gap-2">
+                              <span className="px-2 py-0.5 rounded-md bg-amber-50 text-cb-brown font-bold text-[10px] border border-amber-200">
+                                Product {item.productIndex ?? idx + 1}
+                              </span>
+                              <span className="font-bold text-gray-900">{item.description}</span>
+                              {item.quantityText && (
+                                <span className="text-gray-500 text-[11px]">· Qty: {item.quantityText}</span>
+                              )}
+                              {item.rate && (
+                                <span className="text-gray-500 text-[11px]">· Rate: {item.rate}</span>
+                              )}
+                            </div>
+                            <span className="font-extrabold text-gray-950">
+                              {formatMoney(item.totalPrice, item.currency || shipmentDetails.currency)}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -471,7 +641,7 @@ CA02,0140105686,SYSC Logistics LLC,,2020.0,2960623488.0,2020-03-30,2020-03-30,20
                           onClick={() => setCategoryFilter(cat)}
                           className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors ${
                             categoryFilter === cat
-                              ? 'bg-ups-brown text-white shadow-xs'
+                              ? 'bg-cb-brown text-white shadow-xs'
                               : 'bg-white border border-gray-200 text-gray-600 hover:bg-gray-50'
                           }`}
                         >
@@ -487,7 +657,7 @@ CA02,0140105686,SYSC Logistics LLC,,2020.0,2960623488.0,2020-03-30,2020-03-30,20
                         placeholder="Filter extracted field or value..."
                         value={searchQuery}
                         onChange={(e) => setSearchQuery(e.target.value)}
-                        className="pl-8 pr-3 py-1.5 rounded-xl border border-gray-200 bg-white text-xs outline-none focus:border-ups-gold w-full sm:w-56"
+                        className="pl-8 pr-3 py-1.5 rounded-xl border border-gray-200 bg-white text-xs outline-none focus:border-cb-gold w-full sm:w-56"
                       />
                     </div>
                   </div>
@@ -600,7 +770,7 @@ CA02,0140105686,SYSC Logistics LLC,,2020.0,2960623488.0,2020-03-30,2020-03-30,20
             type="button"
             onClick={() => setStep(2)}
             disabled={documents.length === 0}
-            className="inline-flex items-center gap-2 px-7 py-3 rounded-xl bg-ups-gold hover:bg-ups-gold-hover text-ups-brown font-extrabold text-sm shadow-md transition-all active:scale-95 disabled:opacity-40 disabled:pointer-events-none"
+            className="inline-flex items-center gap-2 px-7 py-3 rounded-xl bg-cb-gold hover:bg-cb-gold-hover text-cb-brown font-extrabold text-sm shadow-md transition-all active:scale-95 disabled:opacity-40 disabled:pointer-events-none"
           >
             <span>Run Customs AI Validation</span>
             <ArrowRight className="w-4 h-4" />

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+﻿import React, { useState } from 'react';
 import { Lock, Mail, Eye, EyeOff, ShieldCheck, ArrowRight, Loader2, KeyRound } from 'lucide-react';
 import { ApiService } from '../../services/api';
 
@@ -7,8 +7,8 @@ interface LoginPageProps {
 }
 
 export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
-  const [email, setEmail] = useState('priya.sharma@meridiantrade.co.uk');
-  const [password, setPassword] = useState('Priya@2026!');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
   const [isLoading, setIsLoading] = useState(false);
@@ -53,11 +53,11 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
       {/* Brand Header */}
       <div className="sm:mx-auto sm:w-full sm:max-w-md text-center">
         <div className="inline-flex items-center justify-center gap-3 mb-3">
-          <div className="w-12 h-12 bg-ups-gold rounded-xl flex items-center justify-center font-extrabold text-ups-brown text-base tracking-tighter shadow-md">
-            <span>ups</span>
+          <div className="w-12 h-12 bg-cb-gold rounded-xl flex items-center justify-center font-extrabold text-cb-brown text-base tracking-tighter shadow-md">
+            <span>CB</span>
           </div>
           <span className="text-2xl font-black text-gray-950 tracking-tight">
-            CrossBorder <span className="text-ups-gold-dark">Ready</span>
+            CrossBorder <span className="text-cb-gold-dark">Ready</span>
           </span>
         </div>
         <h2 className="text-xl font-extrabold text-gray-900 tracking-tight">
@@ -92,7 +92,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="name@company.com"
-                  className="w-full pl-10 pr-3.5 py-2.5 rounded-xl border border-gray-300 focus:border-ups-gold focus:ring-2 focus:ring-ups-gold/20 outline-none text-xs transition-all"
+                  className="w-full pl-10 pr-3.5 py-2.5 rounded-xl border border-gray-300 focus:border-cb-gold focus:ring-2 focus:ring-cb-gold/20 outline-none text-xs transition-all"
                   required
                 />
               </div>
@@ -115,7 +115,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="••••••••••••"
-                  className="w-full pl-10 pr-10 py-2.5 rounded-xl border border-gray-300 focus:border-ups-gold focus:ring-2 focus:ring-ups-gold/20 outline-none text-xs transition-all"
+                  className="w-full pl-10 pr-10 py-2.5 rounded-xl border border-gray-300 focus:border-cb-gold focus:ring-2 focus:ring-cb-gold/20 outline-none text-xs transition-all"
                   required
                 />
                 <button
@@ -135,7 +135,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
                   type="checkbox"
                   checked={rememberMe}
                   onChange={(e) => setRememberMe(e.target.checked)}
-                  className="rounded border-gray-300 text-ups-brown focus:ring-ups-gold w-3.5 h-3.5"
+                  className="rounded border-gray-300 text-cb-brown focus:ring-cb-gold w-3.5 h-3.5"
                 />
                 <span className="text-xs text-gray-600">Remember this device</span>
               </label>
@@ -149,11 +149,11 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
             <button
               type="submit"
               disabled={isLoading}
-              className="w-full mt-2 inline-flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-ups-gold hover:bg-ups-gold-hover text-ups-brown font-extrabold text-sm shadow-md transition-all active:scale-95 disabled:opacity-60"
+              className="w-full mt-2 inline-flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-cb-gold hover:bg-cb-gold-hover text-cb-brown font-extrabold text-sm shadow-md transition-all active:scale-95 disabled:opacity-60"
             >
               {isLoading ? (
                 <>
-                  <Loader2 className="w-4 h-4 animate-spin text-ups-brown" />
+                  <Loader2 className="w-4 h-4 animate-spin text-cb-brown" />
                   <span>Verifying credentials...</span>
                 </>
               ) : (
@@ -175,12 +175,12 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
             <div className="space-y-1.5">
               <button
                 type="button"
-                onClick={() => handleSelectPreRegisteredUser('priya.sharma@meridiantrade.co.uk', 'Priya@2026!')}
-                className="w-full text-left p-2 rounded-lg bg-white border border-gray-200 hover:border-ups-gold transition-colors flex items-center justify-between"
+                onClick={() => handleSelectPreRegisteredUser('user@customs-ready.com', 'User@2026!')}
+                className="w-full text-left p-2 rounded-lg bg-white border border-gray-200 hover:border-cb-gold transition-colors flex items-center justify-between"
               >
                 <div>
-                  <span className="font-bold text-gray-900 block">Priya Sharma (Shipper)</span>
-                  <span className="text-[11px] text-gray-500 font-mono">priya.sharma@meridiantrade.co.uk</span>
+                  <span className="font-bold text-gray-900 block">Customs Shipper Lead</span>
+                  <span className="text-[11px] text-gray-500 font-mono">user@customs-ready.com</span>
                 </div>
                 <span className="text-[10px] text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full font-semibold border border-emerald-200">
                   Verified Shipper
@@ -189,12 +189,12 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
 
               <button
                 type="button"
-                onClick={() => handleSelectPreRegisteredUser('admin@ups.com', 'Admin@Customs2026!')}
-                className="w-full text-left p-2 rounded-lg bg-white border border-gray-200 hover:border-ups-gold transition-colors flex items-center justify-between"
+                onClick={() => handleSelectPreRegisteredUser('admin@crossborder.io', 'Admin@Customs2026!')}
+                className="w-full text-left p-2 rounded-lg bg-white border border-gray-200 hover:border-cb-gold transition-colors flex items-center justify-between"
               >
                 <div>
                   <span className="font-bold text-gray-900 block">Admin Officer</span>
-                  <span className="text-[11px] text-gray-500 font-mono">admin@ups.com</span>
+                  <span className="text-[11px] text-gray-500 font-mono">admin@crossborder.io</span>
                 </div>
                 <span className="text-[10px] text-blue-700 bg-blue-50 px-2 py-0.5 rounded-full font-semibold border border-blue-200">
                   Admin
@@ -203,12 +203,12 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
 
               <button
                 type="button"
-                onClick={() => handleSelectPreRegisteredUser('broker@ups.com', 'Broker@2026!')}
-                className="w-full text-left p-2 rounded-lg bg-white border border-gray-200 hover:border-ups-gold transition-colors flex items-center justify-between"
+                onClick={() => handleSelectPreRegisteredUser('broker@crossborder.io', 'Broker@2026!')}
+                className="w-full text-left p-2 rounded-lg bg-white border border-gray-200 hover:border-cb-gold transition-colors flex items-center justify-between"
               >
                 <div>
                   <span className="font-bold text-gray-900 block">Customs Broker</span>
-                  <span className="text-[11px] text-gray-500 font-mono">broker@ups.com</span>
+                  <span className="text-[11px] text-gray-500 font-mono">broker@crossborder.io</span>
                 </div>
                 <span className="text-[10px] text-purple-700 bg-purple-50 px-2 py-0.5 rounded-full font-semibold border border-purple-200">
                   Broker
@@ -224,7 +224,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
         </div>
 
         <p className="mt-4 text-center text-[11px] text-gray-400">
-          UPS CrossBorder Ready · Confidential & Proprietary · Internal Brokerage Platform
+          CrossBorder Ready · Confidential & Proprietary · Customs Compliance Platform
         </p>
       </div>
     </div>

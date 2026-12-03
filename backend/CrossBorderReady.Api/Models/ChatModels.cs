@@ -9,7 +9,9 @@ public record AiChatMessage(
 public record AiChatRequest(
     string Message,
     string? ShipmentId = null,
-    string? Context = null
+    string? Context = null,
+    List<AiChatMessage>? History = null,
+    string? Source = "copilot"
 );
 
 public record AiChatResponse(

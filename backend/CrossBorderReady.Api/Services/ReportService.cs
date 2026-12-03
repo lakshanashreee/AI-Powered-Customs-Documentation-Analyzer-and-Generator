@@ -28,9 +28,9 @@ public class ReportService : IReportService
             cmd.CommandText = @"
                 SELECT ReportId, ShipmentId, InvoiceName, GeneratedDateTime, Route, Status, IssuesCount, 
                        ReadinessScore, Seller, Buyer, LineItems, DetectedIssuesJson, SuggestedCorrectionsJson,
-                       AuditRecordsJson, SubmittedAt
+                       AuditRecordsJson, SubmittedAt, CriticalIssues, Warnings, PassedChecks
                 FROM ValidationReports
-                ORDER BY GeneratedDateTime DESC;
+                ORDER BY GeneratedDateTime DESC, rowid DESC;
             ";
 
             using var reader = cmd.ExecuteReader();
@@ -40,6 +40,9 @@ public class ReportService : IReportService
                 var corrJson = reader.IsDBNull(12) ? "[]" : reader.GetString(12);
                 var auditJson = reader.IsDBNull(13) ? "[]" : reader.GetString(13);
                 var subRef = reader.IsDBNull(14) ? null : reader.GetString(14);
+                var critIssues = reader.IsDBNull(15) ? 0 : reader.GetInt32(15);
+                var warnIssues = reader.IsDBNull(16) ? reader.GetInt32(6) : reader.GetInt32(16);
+                var passedChecks = reader.IsDBNull(17) ? 0 : reader.GetInt32(17);
 
                 var detectedIssues = JsonSerializer.Deserialize<List<string>>(issuesJson) ?? new List<string>();
                 var suggestedCorrections = JsonSerializer.Deserialize<List<string>>(corrJson) ?? new List<string>();
@@ -63,9 +66,9 @@ public class ReportService : IReportService
                     Buyer: reader.GetString(9),
                     LineItems: reader.GetString(10),
                     ReadinessScore: reader.GetInt32(7),
-                    CriticalIssues: 0,
-                    Warnings: reader.GetInt32(6),
-                    PassedChecks: 14,
+                    CriticalIssues: critIssues,
+                    Warnings: warnIssues,
+                    PassedChecks: passedChecks,
                     DetectedIssues: detectedIssues,
                     SuggestedCorrections: suggestedCorrections,
                     AuditRecords: auditRecords,
@@ -81,8 +84,39 @@ public class ReportService : IReportService
         }
     }
 
+    public Task<string> GetNextReportIdAsync()
+    {
+        int maxNum = 0;
+        foreach (var r in _reports)
+        {
+            var m = System.Text.RegularExpressions.Regex.Match(r.ReportId ?? "", @"^RPT-(\d+)$");
+            if (m.Success && int.TryParse(m.Groups[1].Value, out int n) && n > maxNum)
+                maxNum = n;
+        }
+        try
+        {
+            using var connection = new SqliteConnection(DatabaseInitializer.ConnectionString);
+            connection.Open();
+            using var cmd = connection.CreateCommand();
+            cmd.CommandText = "SELECT ReportId FROM ValidationReports;";
+            using var reader = cmd.ExecuteReader();
+            while (reader.Read())
+            {
+                var m = System.Text.RegularExpressions.Regex.Match(reader.GetString(0), @"^RPT-(\d+)$");
+                if (m.Success && int.TryParse(m.Groups[1].Value, out int n) && n > maxNum)
+                    maxNum = n;
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Could not scan SQLite ValidationReports for max ReportId.");
+        }
+        return Task.FromResult($"RPT-{maxNum + 1}");
+    }
+
     public Task AddReportAsync(ReportItemDto report)
     {
+        _reports.RemoveAll(r => r.ReportId.Equals(report.ReportId, StringComparison.OrdinalIgnoreCase));
         _reports.Insert(0, report);
 
         try
@@ -94,11 +128,11 @@ public class ReportService : IReportService
             cmd.CommandText = @"
                 INSERT OR REPLACE INTO ValidationReports (
                     ReportId, ShipmentId, InvoiceName, GeneratedDateTime, Route, Status, 
-                    IssuesCount, ReadinessScore, Seller, Buyer, LineItems, 
+                    IssuesCount, ReadinessScore, CriticalIssues, Warnings, PassedChecks, Seller, Buyer, LineItems, 
                     DetectedIssuesJson, SuggestedCorrectionsJson, AuditRecordsJson, SubmittedAt
                 ) VALUES (
                     @ReportId, @ShipmentId, @InvoiceName, @GeneratedDateTime, @Route, @Status,
-                    @IssuesCount, @ReadinessScore, @Seller, @Buyer, @LineItems,
+                    @IssuesCount, @ReadinessScore, @CriticalIssues, @Warnings, @PassedChecks, @Seller, @Buyer, @LineItems,
                     @DetectedIssuesJson, @SuggestedCorrectionsJson, @AuditRecordsJson, @SubmittedAt
                 );
             ";
@@ -111,6 +145,9 @@ public class ReportService : IReportService
             cmd.Parameters.AddWithValue("@Status", report.Status);
             cmd.Parameters.AddWithValue("@IssuesCount", report.IssuesCount);
             cmd.Parameters.AddWithValue("@ReadinessScore", report.ReadinessScore);
+            cmd.Parameters.AddWithValue("@CriticalIssues", report.CriticalIssues);
+            cmd.Parameters.AddWithValue("@Warnings", report.Warnings);
+            cmd.Parameters.AddWithValue("@PassedChecks", report.PassedChecks);
             cmd.Parameters.AddWithValue("@Seller", report.Seller);
             cmd.Parameters.AddWithValue("@Buyer", report.Buyer);
             cmd.Parameters.AddWithValue("@LineItems", report.LineItems);
@@ -128,6 +165,27 @@ public class ReportService : IReportService
         }
 
         return Task.CompletedTask;
+    }
+
+    public Task<bool> DeleteReportAsync(string id)
+    {
+        int removed = _reports.RemoveAll(r => r.Id.Equals(id, StringComparison.OrdinalIgnoreCase) || r.ReportId.Equals(id, StringComparison.OrdinalIgnoreCase));
+        try
+        {
+            using var connection = new SqliteConnection(DatabaseInitializer.ConnectionString);
+            connection.Open();
+            using var cmd = connection.CreateCommand();
+            cmd.CommandText = "DELETE FROM ValidationReports WHERE ReportId = @Id;";
+            cmd.Parameters.AddWithValue("@Id", id);
+            int rows = cmd.ExecuteNonQuery();
+            _logger.LogInformation("Deleted report {ReportId} (DB rows={Rows}).", id, rows);
+            return Task.FromResult(removed > 0 || rows > 0);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed deleting report {ReportId} from SQLite.", id);
+            return Task.FromResult(removed > 0);
+        }
     }
 
     public Task<ReportsResponse> GetReportsAsync(ReportQueryFilter filter)

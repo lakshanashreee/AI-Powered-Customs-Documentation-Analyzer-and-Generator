@@ -1,6 +1,6 @@
-# Comprehensive Guide to .NET Architecture, Concepts, and Implementation
+﻿# Comprehensive Guide to .NET Architecture, Concepts, and Implementation
 
-> **Project:** UPS CrossBorder Ready — AI-Powered Customs Documentation Analyzer & Generator  
+> **Project:** CrossBorder Ready — AI-Powered Customs Documentation Analyzer & Generator  
 > **Target Framework:** `.NET 10.0` (`net10.0`)  
 > **Language Version:** C# 12 / Modern C#  
 > **Architecture Pattern:** Clean Architecture, Service-Oriented Minimal APIs, Repository Pattern, Dependency Injection (IoC)  
@@ -41,7 +41,7 @@
 
 ## 1. Executive Summary & Why .NET Was Chosen
 
-In customs brokerage and international supply chain systems (such as those handling UPS, DHL, FedEx, or national customs systems like US CBP ACE or UK HMRC CDS), performance, memory safety, statutory accuracy, and cryptographic compliance are non-negotiable. 
+In customs brokerage and international supply chain systems (such as those handling DHL, FedEx, or international carriers, or national customs systems like US CBP ACE or UK HMRC CDS), performance, memory safety, statutory accuracy, and cryptographic compliance are non-negotiable. 
 
 **.NET 10** was selected as the backend backbone for the following key engineering advantages:
 
@@ -195,7 +195,7 @@ In customs brokerage and international supply chain systems (such as those handl
   - Generates a 128-bit cryptographically secure random salt using `System.Security.Cryptography.RandomNumberGenerator.GetBytes(16)`.
   - Derives password hashes via **PBKDF2** (`Rfc2898DeriveBytes.Pbkdf2`) using `SHA-256` with 100,000 iterations.
 - **Constant-Time Verification**: Uses `CryptographicOperations.FixedTimeEquals()` to protect against side-channel timing attacks during password checks.
-- **Token-Based Session Identifiers**: Issues secure session tokens (`ups_jwt_<guid>_<timestamp>`).
+- **Token-Based Session Identifiers**: Issues secure session tokens (`cb_jwt_<guid>_<timestamp>`).
 - **Role-Based User Modeling**: Multi-role support (`Logistics Manager`, `Global Customs Admin`, `Licensed Customs Broker`).
 
 ---
@@ -386,5 +386,5 @@ This section provides sample technical questions and model answers demonstrating
 
 ---
 
-*Document generated for UPS CrossBorder Ready .NET Technical Assessment & Knowledge Repository.*
+*Document generated for CrossBorder Ready .NET Technical Assessment & Knowledge Repository.*
 

@@ -66,7 +66,7 @@ public class AccountService : IAccountService
 
         // 2. Fetch Company & Shipper Details from ShipperProfiles table
         using var shipperCmd = connection.CreateCommand();
-        shipperCmd.CommandText = "SELECT CompanyName, UpsAccountNumber, CompanyAddress, Country, EoriNumber, Ein, IecGstNumber, DefaultShipperName, DefaultShipperContact, DefaultCurrency, DefaultIncoterms, DefaultCountryOfOrigin FROM ShipperProfiles LIMIT 1";
+        shipperCmd.CommandText = "SELECT CompanyName, BrokerAccountNumber, CompanyAddress, Country, EoriNumber, Ein, IecGstNumber, DefaultShipperName, DefaultShipperContact, DefaultCurrency, DefaultIncoterms, DefaultCountryOfOrigin FROM ShipperProfiles LIMIT 1";
 
         CompanyShipperDetailsDto companyDetails = new();
 
@@ -77,7 +77,7 @@ public class AccountService : IAccountService
                 companyDetails = new CompanyShipperDetailsDto
                 {
                     CompanyName = reader.IsDBNull(0) ? "" : reader.GetString(0),
-                    UpsAccountNumber = reader.IsDBNull(1) ? "" : reader.GetString(1),
+                    BrokerAccountNumber = reader.IsDBNull(1) ? "" : reader.GetString(1),
                     CompanyAddress = reader.IsDBNull(2) ? "" : reader.GetString(2),
                     Country = reader.IsDBNull(3) ? "" : reader.GetString(3),
                     EoriNumber = reader.IsDBNull(4) ? "" : reader.GetString(4),
@@ -122,7 +122,7 @@ public class AccountService : IAccountService
             cmd.CommandText = @"
                 UPDATE ShipperProfiles
                 SET CompanyName = @CompanyName,
-                    UpsAccountNumber = @UpsAccountNumber,
+                    BrokerAccountNumber = @BrokerAccountNumber,
                     CompanyAddress = @CompanyAddress,
                     Country = @Country,
                     EoriNumber = @EoriNumber,
@@ -136,7 +136,7 @@ public class AccountService : IAccountService
                 WHERE Id = (SELECT Id FROM ShipperProfiles LIMIT 1);
             ";
             cmd.Parameters.AddWithValue("@CompanyName", updated.CompanyDetails.CompanyName ?? "");
-            cmd.Parameters.AddWithValue("@UpsAccountNumber", updated.CompanyDetails.UpsAccountNumber ?? "");
+            cmd.Parameters.AddWithValue("@BrokerAccountNumber", updated.CompanyDetails.BrokerAccountNumber ?? "");
             cmd.Parameters.AddWithValue("@CompanyAddress", updated.CompanyDetails.CompanyAddress ?? "");
             cmd.Parameters.AddWithValue("@Country", updated.CompanyDetails.Country ?? "");
             cmd.Parameters.AddWithValue("@EoriNumber", updated.CompanyDetails.EoriNumber ?? "");

@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+﻿import React, { useState, useMemo } from 'react';
 import {
   FileText,
   Search,
@@ -7,14 +7,16 @@ import {
   X,
   RotateCcw,
   ChevronDown,
-  Plus
+  Plus,
+  Trash2,
+  AlertTriangle
 } from 'lucide-react';
 import { jsPDF } from 'jspdf';
 import { useShipment } from '../../context/ShipmentContext';
 import { ReportItem } from '../../types';
 
 export const GeneratedReportsView: React.FC = () => {
-  const { reports, setActiveNavTab, setStep } = useShipment();
+  const { reports, deleteReport, setActiveNavTab, setStep } = useShipment();
 
   // Filter States
   const [searchQuery, setSearchQuery] = useState('');
@@ -23,8 +25,9 @@ export const GeneratedReportsView: React.FC = () => {
   const [destinationFilter, setDestinationFilter] = useState('All');
   const [sortBy, setSortBy] = useState('Newest first');
 
-  // Selected report for Slide-Over Drawer
+  // Selected report for Slide-Over Drawer & Delete Confirmation
   const [selectedReport, setSelectedReport] = useState<ReportItem | null>(null);
+  const [reportToDelete, setReportToDelete] = useState<ReportItem | null>(null);
   const [downloadToast, setDownloadToast] = useState<string | null>(null);
 
   // Dynamic Statistics computed from actual reports in database/state
@@ -86,7 +89,7 @@ export const GeneratedReportsView: React.FC = () => {
       doc.rect(0, 0, 210, 24, 'F');
       doc.setTextColor(255, 181, 0);
       doc.setFontSize(15);
-      doc.text(`UPS CrossBorder Ready - ${report.reportId}`, 14, 16);
+      doc.text(`CrossBorder Ready - ${report.reportId}`, 14, 16);
 
       doc.setTextColor(40, 40, 40);
       doc.setFontSize(11);
@@ -172,7 +175,7 @@ export const GeneratedReportsView: React.FC = () => {
     const encodedUri = encodeURI(csvContent);
     const link = document.createElement('a');
     link.setAttribute('href', encodedUri);
-    link.setAttribute('download', 'UPS_Customs_Reports.csv');
+    link.setAttribute('download', 'CrossBorder_Customs_Reports.csv');
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -222,7 +225,7 @@ export const GeneratedReportsView: React.FC = () => {
             <span className="text-xs font-semibold text-gray-500 block">Total Reports</span>
             <span className="text-3xl font-extrabold text-gray-950 mt-1 block">{stats.total}</span>
           </div>
-          <div className="w-10 h-10 rounded-full bg-amber-50 text-ups-brown flex items-center justify-center">
+          <div className="w-10 h-10 rounded-full bg-amber-50 text-cb-brown flex items-center justify-center">
             <FileText className="w-5 h-5 text-gray-600" />
           </div>
         </div>
@@ -289,7 +292,7 @@ export const GeneratedReportsView: React.FC = () => {
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Search by ID, shipment, or invoice..."
-                className="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 focus:border-ups-gold outline-none text-xs transition-all placeholder:text-gray-400"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 focus:border-cb-gold outline-none text-xs transition-all placeholder:text-gray-400"
               />
             </div>
           </div>
@@ -301,7 +304,7 @@ export const GeneratedReportsView: React.FC = () => {
               <select
                 value={dateRange}
                 onChange={(e) => setDateRange(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 focus:border-ups-gold outline-none text-xs transition-all bg-white appearance-none"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 focus:border-cb-gold outline-none text-xs transition-all bg-white appearance-none"
               >
                 <option value="All dates">All dates</option>
                 <option value="Today">Today</option>
@@ -320,7 +323,7 @@ export const GeneratedReportsView: React.FC = () => {
               <select
                 value={statusFilter}
                 onChange={(e) => setStatusFilter(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 focus:border-ups-gold outline-none text-xs transition-all bg-white appearance-none"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 focus:border-cb-gold outline-none text-xs transition-all bg-white appearance-none"
               >
                 <option value="All">All statuses</option>
                 <option value="Passed">Passed</option>
@@ -338,7 +341,7 @@ export const GeneratedReportsView: React.FC = () => {
               <select
                 value={destinationFilter}
                 onChange={(e) => setDestinationFilter(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 focus:border-ups-gold outline-none text-xs transition-all bg-white appearance-none"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 focus:border-cb-gold outline-none text-xs transition-all bg-white appearance-none"
               >
                 <option value="All">All destinations</option>
                 <option value="USA">USA</option>
@@ -410,7 +413,7 @@ export const GeneratedReportsView: React.FC = () => {
                 setActiveNavTab('shipments');
                 setStep(1);
               }}
-              className="mt-5 inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-ups-gold hover:bg-ups-gold-hover text-ups-brown font-extrabold text-xs shadow-sm transition-all"
+              className="mt-5 inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-cb-gold hover:bg-cb-gold-hover text-cb-brown font-extrabold text-xs shadow-sm transition-all"
             >
               <Plus className="w-4 h-4" />
               <span>Start New Shipment Check</span>
@@ -495,17 +498,25 @@ export const GeneratedReportsView: React.FC = () => {
                       <div className="flex items-center justify-end space-x-2">
                         <button
                           onClick={() => setSelectedReport(report)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-gray-200 hover:border-ups-gold hover:bg-amber-50/50 text-gray-700 font-semibold text-xs shadow-xs transition-colors"
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-gray-200 hover:border-cb-gold hover:bg-amber-50/50 text-gray-700 font-semibold text-xs shadow-xs transition-colors"
                         >
                           <Eye className="w-3.5 h-3.5 text-gray-500" />
                           <span>View</span>
                         </button>
                         <button
                           onClick={() => handleDownloadReportPdf(report)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-gray-200 hover:border-ups-gold hover:bg-amber-50/50 text-gray-700 font-semibold text-xs shadow-xs transition-colors"
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-gray-200 hover:border-cb-gold hover:bg-amber-50/50 text-gray-700 font-semibold text-xs shadow-xs transition-colors"
                         >
                           <Download className="w-3.5 h-3.5 text-gray-500" />
                           <span>Download</span>
+                        </button>
+                        <button
+                          onClick={() => setReportToDelete(report)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-rose-200 bg-rose-50/60 hover:bg-rose-100/80 text-rose-700 font-semibold text-xs shadow-xs transition-colors"
+                          title="Delete report"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>Delete</span>
                         </button>
                       </div>
                     </td>
@@ -693,6 +704,71 @@ export const GeneratedReportsView: React.FC = () => {
                 >
                   <Download className="w-4 h-4 text-gray-600" />
                   <span>Download CSV</span>
+                </button>
+                <button
+                  onClick={() => {
+                    setReportToDelete(selectedReport);
+                    setSelectedReport(null);
+                  }}
+                  className="inline-flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-xs shadow-xs transition-colors"
+                >
+                  <Trash2 className="w-4 h-4" />
+                  <span>Delete</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Soft Light-Red Delete Confirmation Modal */}
+      {reportToDelete && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-xs animate-in fade-in">
+          <div className="bg-white rounded-3xl max-w-md w-full border border-rose-200 shadow-2xl overflow-hidden">
+            <div className="bg-rose-50 px-6 py-4 border-b border-rose-100 flex items-center justify-between">
+              <div className="flex items-center gap-2.5 text-rose-800">
+                <div className="w-9 h-9 rounded-full bg-rose-100 border border-rose-200 flex items-center justify-center text-rose-600">
+                  <AlertTriangle className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-extrabold text-rose-900">Delete Report</h3>
+                  <p className="text-[11px] text-rose-700">{reportToDelete.reportId} · {reportToDelete.invoiceName}</p>
+                </div>
+              </div>
+              <button
+                onClick={() => setReportToDelete(null)}
+                className="p-1.5 rounded-full text-rose-400 hover:text-rose-700 hover:bg-rose-100/70 transition-colors"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-6 space-y-4">
+              <div className="p-3.5 rounded-2xl bg-rose-50/70 border border-rose-200/80 text-xs text-rose-800 leading-relaxed">
+                Are you sure you want to delete this report? Once deleted, <strong>you cannot get this report back</strong>.
+              </div>
+
+              <div className="flex items-center justify-end gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setReportToDelete(null)}
+                  className="px-4 py-2 rounded-xl border border-gray-300 bg-white hover:bg-gray-50 text-gray-700 font-semibold text-xs transition-colors"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const idToRemove = reportToDelete.reportId || reportToDelete.id;
+                    await deleteReport(idToRemove);
+                    setReportToDelete(null);
+                    setDownloadToast(`Deleted report ${idToRemove}`);
+                    setTimeout(() => setDownloadToast(null), 3000);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-rose-500 hover:bg-rose-600 text-white font-bold text-xs shadow-sm transition-colors"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Yes, Delete Report</span>
                 </button>
               </div>
             </div>

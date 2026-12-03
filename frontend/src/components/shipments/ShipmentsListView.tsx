@@ -1,4 +1,4 @@
-import React from 'react';
+﻿import React from 'react';
 import { Search, Plus, ArrowRight, CheckCircle2, AlertTriangle } from 'lucide-react';
 import { useShipment } from '../../context/ShipmentContext';
 
@@ -67,7 +67,7 @@ export const ShipmentsListView: React.FC = () => {
 
         <button
           onClick={() => setStep(1)}
-          className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-ups-gold hover:bg-ups-gold-hover text-ups-brown font-extrabold text-sm shadow-md transition-all self-start sm:self-auto"
+          className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-cb-gold hover:bg-cb-gold-hover text-cb-brown font-extrabold text-sm shadow-md transition-all self-start sm:self-auto"
         >
           <Plus className="w-4 h-4 stroke-[3]" />
           <span>New Shipment Check</span>
@@ -81,7 +81,7 @@ export const ShipmentsListView: React.FC = () => {
           <input
             type="text"
             placeholder="Search by shipment #, buyer, HS code..."
-            className="w-full pl-9 pr-3 py-2 rounded-xl border border-gray-200 text-xs focus:border-ups-gold outline-none"
+            className="w-full pl-9 pr-3 py-2 rounded-xl border border-gray-200 text-xs focus:border-cb-gold outline-none"
           />
         </div>
 
@@ -150,7 +150,7 @@ export const ShipmentsListView: React.FC = () => {
                   <td className="py-3.5 px-4 text-right">
                     <button
                       onClick={() => setStep(s.isCurrent ? 3 : 1)}
-                      className="inline-flex items-center gap-1 text-xs font-bold text-ups-brown hover:text-black underline"
+                      className="inline-flex items-center gap-1 text-xs font-bold text-cb-brown hover:text-black underline"
                     >
                       <span>Open</span>
                       <ArrowRight className="w-3 h-3" />

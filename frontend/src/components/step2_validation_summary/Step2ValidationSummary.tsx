@@ -1,4 +1,4 @@
-import React from 'react';
+﻿import React from 'react';
 import {
   AlertCircle,
   AlertTriangle,
@@ -10,6 +10,7 @@ import {
 import { useShipment } from '../../context/ShipmentContext';
 import { Badge } from '../common/Badge';
 import { ValidationIssue } from '../../types';
+import { formatMoney } from '../../utils/currency';
 
 export const Step2ValidationSummary: React.FC = () => {
   const {
@@ -20,7 +21,11 @@ export const Step2ValidationSummary: React.FC = () => {
     setStep,
     setSelectedIssueId,
     triggerRevalidation,
-    isValidating
+    isValidating,
+    aiNotes,
+    lastExtractedFields,
+    isOriginManual,
+    isDestinationManual
   } = useShipment();
 
   // Top 3 issues (sorted highest priority first: criticals first, then warnings)
@@ -33,7 +38,7 @@ export const Step2ValidationSummary: React.FC = () => {
 
   const handleDownloadReport = () => {
     // Generate simple text report summary
-    const content = `UPS CrossBorder Ready - Validation Results
+    const content = `CrossBorder Ready - Validation Results
 Shipment #${shipmentDetails.shipmentNumber}
 Date: ${new Date().toLocaleDateString()}
 
@@ -131,7 +136,7 @@ ${issues.map((i) => `- [${i.severity.toUpperCase()}] ${i.displayName}: ${i.descr
         <div className="bg-white rounded-2xl p-6 border border-gray-200 shadow-card flex items-center justify-between">
           <div>
             <span className="text-xs font-semibold uppercase tracking-wider text-gray-500 block">
-              Warnings
+              Advisory / Optional Notices
             </span>
             <span className="text-4xl font-extrabold text-amber-500 mt-1 block">
               {warningsCount}
@@ -142,6 +147,53 @@ ${issues.map((i) => `- [${i.severity.toUpperCase()}] ${i.displayName}: ${i.descr
           </div>
         </div>
       </div>
+
+      {/* Live Extracted Data & Autonomous AI Analysis Summary */}
+      {(aiNotes.length > 0 || (lastExtractedFields?.items && lastExtractedFields.items.length > 0)) && (
+        <div className="bg-white rounded-2xl p-5 sm:p-6 border border-gray-200 shadow-card space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-base font-bold text-gray-900">
+              AI Document Analysis (Using All Extracted Info)
+            </h2>
+            <div className="text-xs text-gray-600">
+              Total: <strong>{formatMoney(shipmentDetails.declaredValue, shipmentDetails.currency)}</strong>
+              {shipmentDetails.originCountry && (
+                <> · From: <strong>{shipmentDetails.originCountry}{isOriginManual ? ' (Manual)' : ''}</strong></>
+              )}
+              {shipmentDetails.destinationCountry && (
+                <> · To: <strong>{shipmentDetails.destinationCountry}{isDestinationManual ? ' (Manual)' : ''}</strong></>
+              )}
+            </div>
+          </div>
+
+          {lastExtractedFields?.items && lastExtractedFields.items.length > 0 && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+              {lastExtractedFields.items.map((item: any, idx: number) => (
+                <div key={idx} className="p-3 rounded-xl bg-amber-50/50 border border-amber-200/70 text-xs">
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold text-cb-brown">Product {item.productIndex ?? idx + 1}</span>
+                    <span className="font-extrabold text-gray-950">
+                      {formatMoney(item.totalPrice, item.currency || shipmentDetails.currency)}
+                    </span>
+                  </div>
+                  <div className="font-semibold text-gray-900 mt-0.5">{item.description}</div>
+                  {item.quantityText && (
+                    <div className="text-[11px] text-gray-500">Qty: {item.quantityText}{item.rate ? ` @ ${item.rate}` : ''}</div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+
+          {aiNotes.length > 0 && (
+            <ul className="space-y-1.5 text-xs text-gray-700 bg-gray-50 p-3.5 rounded-xl border border-gray-200 list-disc pl-6">
+              {aiNotes.map((note, idx) => (
+                <li key={idx} className="leading-relaxed whitespace-pre-line">{note}</li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
 
       {/* Top 3 issues Section */}
       <div className="space-y-4">
@@ -197,9 +249,9 @@ ${issues.map((i) => `- [${i.severity.toUpperCase()}] ${i.displayName}: ${i.descr
                 <div className="self-start md:self-center">
                   <button
                     onClick={() => handleFixClick(issue)}
-                    className="inline-flex items-center justify-center gap-1.5 px-6 py-2 rounded-xl bg-white border border-gray-300 hover:border-ups-gold hover:bg-amber-50/50 text-gray-800 font-bold text-sm shadow-sm transition-all"
+                    className="inline-flex items-center justify-center gap-1.5 px-6 py-2 rounded-xl bg-white border border-gray-300 hover:border-cb-gold hover:bg-amber-50/50 text-gray-800 font-bold text-sm shadow-sm transition-all"
                   >
-                    <Wrench className="w-3.5 h-3.5 text-ups-gold-dark" />
+                    <Wrench className="w-3.5 h-3.5 text-cb-gold-dark" />
                     <span>Fix</span>
                   </button>
                 </div>
@@ -233,23 +285,46 @@ ${issues.map((i) => `- [${i.severity.toUpperCase()}] ${i.displayName}: ${i.descr
           </button>
         </div>
 
-        {/* Center / Blocking Message */}
+        {/* Center / Non-blocking vs Blocking Status Message */}
         <div className="flex items-center gap-2 text-xs text-gray-600 text-center md:text-left">
-          <Badge variant="blocking" />
-          <span>
-            Critical issues remain unresolved. Click Review & Fix to resolve discrepancies before submission.
-          </span>
+          {criticalCount > 0 ? (
+            <>
+              <Badge variant="blocking" />
+              <span>
+                {criticalCount} mandatory critical issue(s) remain. Click Review & Fix to resolve before submission.
+              </span>
+            </>
+          ) : warningsCount > 0 ? (
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-50 border border-amber-200 text-amber-900 font-medium">
+              0 critical errors · {warningsCount} optional notice(s) — you can fix them or submit directly (warnings will appear in report).
+            </span>
+          ) : (
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 font-medium">
+              0 critical errors · Ready for report generation & submission.
+            </span>
+          )}
         </div>
 
-        {/* Right CTA Button: Navigates straight to Step 3 (Review & Fix) */}
-        <button
-          type="button"
-          onClick={() => setStep(3)}
-          className="w-full md:w-auto inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-xl bg-ups-gold hover:bg-ups-gold-hover text-ups-brown font-extrabold text-sm shadow-md transition-all active:scale-95"
-        >
-          <span>Review & Fix</span>
-          <ArrowRight className="w-4 h-4" />
-        </button>
+        {/* Right CTA Buttons */}
+        <div className="flex items-center gap-2.5 w-full md:w-auto">
+          <button
+            type="button"
+            onClick={() => setStep(3)}
+            className="flex-1 md:flex-initial inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl border border-gray-300 bg-white hover:bg-amber-50/40 text-gray-800 font-bold text-sm shadow-sm transition-all active:scale-95"
+          >
+            <span>Review & Fix</span>
+          </button>
+          {criticalCount === 0 && (
+            <button
+              type="button"
+              onClick={() => setStep(4)}
+              className="flex-1 md:flex-initial inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-xl bg-cb-gold hover:bg-cb-gold-hover text-cb-brown font-extrabold text-sm shadow-md transition-all active:scale-95"
+            >
+              <span>Proceed to Report</span>
+              <ArrowRight className="w-4 h-4" />
+            </button>
+          )}
+        </div>
       </div>
     </div>
   );

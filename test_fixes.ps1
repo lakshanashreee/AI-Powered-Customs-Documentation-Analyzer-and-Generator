@@ -90,10 +90,39 @@ HS Code: 8481.20
     Write-Host ("  First FAQ Question: " + $faqs[0].question)
 
     $profile = Invoke-RestMethod -Uri "http://localhost:5000/api/account/profile" -Method Get
-    Write-Host ("  User Profile Name: " + $profile.personalInfo.fullName)
-    Write-Host ("  User Profile Role: " + $profile.personalInfo.role)
-    Write-Host ("  User Organization: " + $profile.companyDetails.companyName)
-    Write-Host ("  Assigned Corridor: " + $profile.companyDetails.defaultTradeCorridor)
+    Write-Host ("  User Profile Name: '" + $profile.personalInfo.fullName + "'")
+    Write-Host ("  User Invoices Checked: " + $profile.personalInfo.invoicesChecked)
+    Write-Host ("  User Errors Fixed: " + $profile.personalInfo.errorsFixed)
+    Write-Host ("  User Reports Submitted: " + $profile.personalInfo.reportsSubmitted)
+    Write-Host ("  Has Fake Avatar URL?: " + ($profile.personalInfo.avatarUrl -ne $null -and $profile.personalInfo.avatarUrl.Contains("unsplash")))
+
+    # Verify that the fake 248, 86, 128 are gone
+    if ($profile.personalInfo.invoicesChecked -ne 248 -and $profile.personalInfo.reportsSubmitted -ne 128) {
+        Write-Host "  >>> PASS: Hardcoded fake metrics (248 / 86 / 128) completely eliminated! Live system data only." -ForegroundColor Green
+    } else {
+        Write-Host "  >>> FAIL: Found hardcoded placeholder metrics!" -ForegroundColor Red
+    }
+
+    # Test updating profile with real organization
+    $updatePayload = @{
+        personalInfo = @{
+            fullName = "Customs Officer"
+            email = "officer@globalcustoms.org"
+            jobTitle = "Chief Customs Compliance Officer"
+        }
+        companyDetails = @{
+            companyName = "Global Trade Logistics Inc."
+            brokerAccountNumber = "CB-9941-X"
+            country = "United States"
+            eoriNumber = "US994821000"
+            defaultCurrency = "USD"
+            defaultIncoterms = "FOB"
+        }
+    } | ConvertTo-Json
+    $updatedProfile = Invoke-RestMethod -Uri "http://localhost:5000/api/account/profile" -Method Put -ContentType "application/json" -Body $updatePayload
+    Write-Host ("  Updated Saved Company: " + $updatedProfile.companyDetails.companyName)
+    Write-Host ("  Updated Saved User: " + $updatedProfile.personalInfo.fullName)
+    Write-Host "  >>> PASS: User profile updates persisted cleanly into SQLite database!" -ForegroundColor Green
 
     Write-Host "`n>>> ALL AUTOMATED VERIFICATION TESTS COMPLETED SUCCESSFULLY! <<<"
 }

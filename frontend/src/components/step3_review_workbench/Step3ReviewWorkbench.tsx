@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+﻿import React, { useState } from 'react';
 import {
   CheckCircle2,
   AlertCircle,
@@ -17,6 +17,7 @@ import {
 import { useShipment } from '../../context/ShipmentContext';
 import { Badge } from '../common/Badge';
 import { ManualEditModal } from '../common/ManualEditModal';
+import { formatMoney } from '../../utils/currency';
 
 export const Step3ReviewWorkbench: React.FC = () => {
   const {
@@ -37,7 +38,10 @@ export const Step3ReviewWorkbench: React.FC = () => {
     ignoreIssue,
     setStep,
     triggerRevalidation,
-    isValidating
+    isValidating,
+    lastExtractedFields,
+    isOriginManual,
+    isDestinationManual
   } = useShipment();
 
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
@@ -222,7 +226,7 @@ export const Step3ReviewWorkbench: React.FC = () => {
               <select
                 value={filterSeverity}
                 onChange={(e) => setFilterSeverity(e.target.value as any)}
-                className="text-xs font-semibold text-gray-700 bg-gray-50 border border-gray-300 rounded-lg px-2.5 py-1 outline-none focus:border-ups-gold"
+                className="text-xs font-semibold text-gray-700 bg-gray-50 border border-gray-300 rounded-lg px-2.5 py-1 outline-none focus:border-cb-gold"
               >
                 <option value="all">Filter: All</option>
                 <option value="critical">Critical</option>
@@ -277,7 +281,7 @@ export const Step3ReviewWorkbench: React.FC = () => {
                         {issue.enteredValue}
                       </td>
                       <td className="py-3 px-3 text-right text-gray-400">
-                        <ChevronRight className={`w-4 h-4 ml-auto transition-transform ${isSelected ? 'text-ups-brown translate-x-0.5' : ''}`} />
+                        <ChevronRight className={`w-4 h-4 ml-auto transition-transform ${isSelected ? 'text-cb-brown translate-x-0.5' : ''}`} />
                       </td>
                     </tr>
                   );
@@ -294,7 +298,7 @@ export const Step3ReviewWorkbench: React.FC = () => {
               {/* Card Header */}
               <div className="flex items-center justify-between pb-3 border-b border-gray-100">
                 <div className="flex items-center gap-1.5 text-xs font-bold text-gray-600 uppercase tracking-wider">
-                  <Sparkles className="w-4 h-4 text-ups-gold-dark" />
+                  <Sparkles className="w-4 h-4 text-cb-gold-dark" />
                   <span>AI Explanation</span>
                 </div>
                 <Badge variant={selectedIssue.severity} />
@@ -325,7 +329,7 @@ export const Step3ReviewWorkbench: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => handleAcceptFix(selectedIssue.id)}
-                  className="flex-1 inline-flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-ups-gold hover:bg-ups-gold-hover text-ups-brown font-extrabold text-xs shadow-sm transition-all active:scale-95"
+                  className="flex-1 inline-flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-cb-gold hover:bg-cb-gold-hover text-cb-brown font-extrabold text-xs shadow-sm transition-all active:scale-95"
                 >
                   <Check className="w-4 h-4 stroke-[2.5]" />
                   <span>Accept fix</span>
@@ -368,7 +372,7 @@ export const Step3ReviewWorkbench: React.FC = () => {
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pb-3 border-b border-gray-100">
           <div>
             <div className="flex items-center gap-2">
-              <FileText className="w-4 h-4 text-ups-gold-dark" />
+              <FileText className="w-4 h-4 text-cb-gold-dark" />
               <h2 className="text-base font-bold text-gray-900">Invoice preview</h2>
               <span className="text-xs text-gray-500 font-mono">
                 {documents[0]?.fileName || (shipmentDetails.invoiceNumber ? `${shipmentDetails.invoiceNumber}.pdf` : 'commercial_invoice.pdf')} · Extracted View
@@ -381,7 +385,7 @@ export const Step3ReviewWorkbench: React.FC = () => {
 
           {/* Legend */}
           <div className="flex items-center gap-2 text-xs font-medium text-gray-600 bg-amber-50/60 px-3 py-1.5 rounded-lg border border-amber-200/60 self-start sm:self-auto">
-            <span className="w-3.5 h-3.5 border-2 border-ups-gold bg-amber-100/50 rounded-sm inline-block" />
+            <span className="w-3.5 h-3.5 border-2 border-cb-gold bg-amber-100/50 rounded-sm inline-block" />
             <span>{selectedIssue ? `${selectedIssue.displayName} selected` : 'Declared value selected'}</span>
           </div>
         </div>
@@ -409,19 +413,29 @@ export const Step3ReviewWorkbench: React.FC = () => {
           {/* Seller / Buyer / Line Items Row */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs text-gray-600 border-b border-gray-200 pb-3">
             <div>
-              <span className="text-gray-400 block text-[10px] uppercase font-bold">Seller:</span>
-              <span className="font-semibold text-gray-800">{shipmentDetails.seller || 'Apex Global Supplies'}</span>
-              <p className="text-[10px] text-gray-500">74 Export Zone, Phase II</p>
+              <span className="text-gray-400 block text-[10px] uppercase font-bold">Seller / Exporter:</span>
+              <span className="font-semibold text-gray-800">
+                {shipmentDetails.seller || <span className="text-amber-600 italic">Unspecified (Flagged)</span>}
+              </span>
+              <p className="text-[10px] text-gray-500 truncate">
+                {lastExtractedFields?.sellerAddress || (shipmentDetails.seller ? 'Document Shipper of Record' : 'Missing address')}
+              </p>
             </div>
             <div>
               <span className="text-gray-400 block text-[10px] uppercase font-bold">Buyer / Consignee:</span>
-              <span className="font-semibold text-gray-800">{shipmentDetails.buyer || 'TransGlobal Logistics Inc.'}</span>
-              <p className="text-[10px] text-gray-500">500 Gateway Terminal Blvd</p>
+              <span className="font-semibold text-gray-800">
+                {shipmentDetails.buyer || <span className="text-amber-600 italic">Unspecified (Flagged)</span>}
+              </span>
+              <p className="text-[10px] text-gray-500 truncate">
+                {lastExtractedFields?.buyerAddress || (shipmentDetails.buyer ? 'Document Consignee of Record' : 'Missing address')}
+              </p>
             </div>
             <div>
               <span className="text-gray-400 block text-[10px] uppercase font-bold">Line Items:</span>
-              <span className="font-semibold text-gray-800">{shipmentDetails.productDescription || 'Commercial Merchandise'}</span>
-              <p className="text-[10px] text-gray-500">Origin: {shipmentDetails.originCountry} · Dest: {shipmentDetails.destinationCountry}</p>
+              <span className="font-semibold text-gray-800">{shipmentDetails.productDescription || 'Unspecified'}</span>
+              <p className="text-[10px] text-gray-500">
+                Origin: {shipmentDetails.originCountry || 'Not specified'}{isOriginManual ? ' (Manual)' : ''} · Dest: {shipmentDetails.destinationCountry || 'Not specified'}{isDestinationManual ? ' (Manual)' : ''}
+              </p>
             </div>
           </div>
 
@@ -432,7 +446,7 @@ export const Step3ReviewWorkbench: React.FC = () => {
               onClick={() => quantityIssue && setSelectedIssueId(quantityIssue.id)}
               className={`p-3 rounded-xl border-2 transition-all cursor-pointer ${
                 quantityIssue && selectedIssueId === quantityIssue.id
-                  ? 'border-ups-gold bg-amber-100/60 ring-2 ring-ups-gold shadow-sm'
+                  ? 'border-cb-gold bg-amber-100/60 ring-2 ring-cb-gold shadow-sm'
                   : 'border-amber-300 bg-amber-50/50 hover:bg-amber-100/40'
               }`}
             >
@@ -450,7 +464,7 @@ export const Step3ReviewWorkbench: React.FC = () => {
               onClick={() => weightIssue && setSelectedIssueId(weightIssue.id)}
               className={`p-3 rounded-xl border-2 transition-all cursor-pointer ${
                 weightIssue && selectedIssueId === weightIssue.id
-                  ? 'border-ups-gold bg-amber-100/60 ring-2 ring-ups-gold shadow-sm'
+                  ? 'border-cb-gold bg-amber-100/60 ring-2 ring-cb-gold shadow-sm'
                   : 'border-amber-300 bg-amber-50/50 hover:bg-amber-100/40'
               }`}
             >
@@ -488,15 +502,15 @@ export const Step3ReviewWorkbench: React.FC = () => {
               onClick={() => decValIssue && setSelectedIssueId(decValIssue.id)}
               className={`p-3 rounded-xl border-2 transition-all cursor-pointer ${
                 decValIssue && selectedIssueId === decValIssue.id
-                  ? 'border-ups-gold bg-amber-100/80 ring-2 ring-ups-gold shadow-md'
+                  ? 'border-cb-gold bg-amber-100/80 ring-2 ring-cb-gold shadow-md'
                   : 'border-amber-400 bg-amber-50/70 hover:bg-amber-100/50'
               }`}
             >
               <span className="text-[10px] font-bold text-gray-700 uppercase block">
-                Invoice Total ({shipmentDetails.currency || 'USD'})
+                Invoice Total ({shipmentDetails.currency || 'Native'})
               </span>
               <span className="text-base font-extrabold text-gray-950">
-                {decValIssue ? decValIssue.invoiceValue : `$${Number(shipmentDetails.declaredValue).toLocaleString()}`}
+                {decValIssue ? decValIssue.invoiceValue : formatMoney(shipmentDetails.declaredValue, shipmentDetails.currency)}
               </span>
               <span className="text-[10px] text-amber-900 font-semibold block mt-0.5">
                 {decValIssue ? `Entered: ${decValIssue.enteredValue}` : 'Match'}
@@ -517,20 +531,32 @@ export const Step3ReviewWorkbench: React.FC = () => {
           <span>Back to AI validation</span>
         </button>
 
-        <button
-          type="button"
-          onClick={() => setStep(4)}
-          className="inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-xl bg-ups-gold hover:bg-ups-gold-hover text-ups-brown font-extrabold text-sm shadow-md transition-all active:scale-95"
-        >
-          <span>Review correction report</span>
-          <ArrowRight className="w-4 h-4" />
-        </button>
+        <div className="flex items-center gap-3">
+          {criticalCount === 0 ? (
+            <span className="text-xs font-medium text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-1 rounded-full">
+              {warningsCount > 0 ? `0 mandatory errors · ${warningsCount} optional warning(s) noted` : 'All checks verified'}
+            </span>
+          ) : (
+            <span className="text-xs font-medium text-red-700 bg-red-50 border border-red-200 px-3 py-1 rounded-full">
+              Resolve {criticalCount} mandatory critical issue(s) first
+            </span>
+          )}
+          <button
+            type="button"
+            disabled={criticalCount > 0}
+            onClick={() => setStep(4)}
+            className="inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-xl bg-cb-gold hover:bg-cb-gold-hover text-cb-brown font-extrabold text-sm shadow-md transition-all active:scale-95 disabled:opacity-40 disabled:pointer-events-none"
+          >
+            <span>Review & Submit Report</span>
+            <ArrowRight className="w-4 h-4" />
+          </button>
+        </div>
       </div>
 
       {/* Footer Legal Disclaimer */}
       <div className="pt-2 flex flex-col sm:flex-row items-center justify-between text-[11px] text-gray-400 border-t border-gray-100 gap-2">
         <span>AI guidance supports review and does not confirm regulatory compliance.</span>
-        <span>UPS CrossBorder Ready</span>
+        <span>CrossBorder Ready</span>
       </div>
 
       {/* Manual Edit Modal */}

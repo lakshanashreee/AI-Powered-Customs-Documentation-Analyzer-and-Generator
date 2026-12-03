@@ -1,4 +1,4 @@
-# UPS CrossBorder Ready: AI-Powered Customs Documentation Analyzer and Generator
+﻿# CrossBorder Ready: AI-Powered Customs Documentation Analyzer and Generator
 
 > **Dedicated .NET Architecture & Concepts Guide:**  
 > For an exhaustive, study-ready deep dive into the .NET 10 architecture, modern C# language features, dependency injection patterns, ADO.NET SQLite persistence, cryptographic security, and technical viva assessment questions, see [DOTNET_ARCHITECTURE_AND_CONCEPTS.md](file:///d:/AI-Powered-Customs-Documentation-Analyzer-and-Generator/DOTNET_ARCHITECTURE_AND_CONCEPTS.md).
@@ -14,7 +14,7 @@ AI-Powered-Customs-Documentation-Analyzer-and-Generator/
 ├── frontend/                          # React + TypeScript + Vite + Tailwind CSS
 │   ├── src/
 │   │   ├── components/
-│   │   │   ├── common/                # Header (UPS Shield, Nav links, Account dropdown), Stepper, Badges, Modals
+│   │   │   ├── common/                # Header (Brand Shield, Nav links, Account dropdown), Stepper, Badges, Modals
 │   │   │   ├── step1_upload/          # Page 1: Upload Commercial Invoice & Shipment Details
 │   │   │   ├── step2_validation_summary/ # Page 2: Validation Results & Priority Issues View
 │   │   │   ├── step3_review_workbench/# Page 3: Split-View Document Review Workbench & Invoice Visualizer
@@ -37,7 +37,7 @@ AI-Powered-Customs-Documentation-Analyzer-and-Generator/
 ## 📸 Complete Suite of Pages Developed From Designs
 
 ### 1. New Shipment Check (`Upload & Details`)
-* **Header & Stepper**: UPS branded header with golden shield, 4-step wizard stepper, and decorative aircraft watermark.
+* **Header & Stepper**: CrossBorder branded header with golden shield, 4-step wizard stepper, and decorative aircraft watermark.
 * **Upload Commercial Invoice (A)**: Drag-and-drop dropzone supporting PDF, JPG, and PNG formats. Active document status (`invoice_0412.pdf` Extracted, `packing_list.jpg` Processing 60%) and **Extracted Data Preview** summary card.
 * **Shipment Details (B)**: Form covering Product Description, Quantity, Total Weight (kg), Dimensions (L × W × H cm), Declared Value & Currency (USD), and Origin (India) to Destination (USA).
 * **Actions**: *Save Draft* and primary gold *Run AI Validation →*.
@@ -68,7 +68,7 @@ AI-Powered-Customs-Documentation-Analyzer-and-Generator/
   * Mandatory textarea: `Reason for ignoring weight mismatch *` with a "Suggest note" quick-fill button.
   * Documented note unlocks the primary **Submit for Customs Clearance** CTA.
 * **Document Exports**: Client-side **PDF export** (`jsPDF`) and **CSV export**.
-* **Submission Confirmation Modal**: Displays confirmed clearance reference `UPS-CB-2026-0412-X99`.
+* **Submission Confirmation Modal**: Displays confirmed clearance reference `CB-2026-0412-X99`.
 
 ### 5. Generated Reports (`Reports Tab`)
 * **KPI Metrics**: Total Reports (128), Passed (84), Needs Review (31), Failed (13).
@@ -85,7 +85,7 @@ AI-Powered-Customs-Documentation-Analyzer-and-Generator/
 ### 7. Account Profile (`Account Tab`)
 * **Shipper Profile Banner**: Verified badge, avatar, and metrics (`248 Invoices checked`, `86 Errors fixed`, `128 Reports submitted`).
 * **Personal Info**: Full name (`Priya Sharma`), email, phone, role (`Logistics Manager`), language, and timezone settings.
-* **Company & Shipper Details**: Company name (`Meridian Trade Ltd.`), UPS account # (`M8R421`), EORI, EIN, IEC/GST, default Incoterms (`DAP`), and currency.
+* **Company & Shipper Details**: Company name (`Meridian Trade Ltd.`), Broker account # (`M8R421`), EORI, EIN, IEC/GST, default Incoterms (`DAP`), and currency.
 * **AI Validation Preferences**:
   * Strictness level segmented control (`Basic`, `Standard`, `Strict`).
   * 5 toggle switches: *Auto-validate on upload*, *Highlight missing fields*, *Flag value/currency mismatches*, *Check HS code consistency*, *Show AI explanations*.
@@ -133,7 +133,7 @@ backend/CrossBorderReady.Api/
 | **Customs Rule Engine** | `CustomsComplianceEngine.cs` | Implements customs validation logic: compares declared value against invoice total, validates HS codes against tariff schedules, flags weight tolerance deviations, checks commodity description specificity, and calculates dynamic 0–100 Readiness Scores. |
 | **Qwen AI Reasoning** | `QwenComplianceService.cs` | Orchestrates LLM discrepancy analysis, generates plain-English *Why it matters* and *Correction Guidance* explanations, and suggests automated fixes. |
 | **Shipment State & Workbench** | `ShipmentService.cs` | Thread-safe in-memory shipment store (`ConcurrentDictionary`), handling fix applications (`ApplyFix`), manual edits (`EditManually`), issue ignores (`IgnoreIssue`), and audit trail generation. |
-| **Clearance Submission** | `ShipmentService.cs` (`SubmitForClearanceAsync`) | Generates certified electronic customs submission references (e.g. `UPS-CB-2026-0412-X99`), locks validated shipments, and timestamps audit trails. |
+| **Clearance Submission** | `ShipmentService.cs` (`SubmitForClearanceAsync`) | Generates certified electronic customs submission references (e.g. `CB-2026-0412-X99`), locks validated shipments, and timestamps audit trails. |
 | **Generated Reports Engine** | `ReportService.cs` | Powers the Reports section with multi-parameter LINQ filtering (search, date range, status, destination), pagination, and CSV file stream generation. |
 | **Customs AI Chatbot** | `AiChatService.cs` | Natural language customs assistant answering compliance queries, filing rules, and document formatting questions. |
 | **Account & Shipper Settings** | `AccountService.cs` | Manages verified shipper credentials, EORI/EIN tax identifiers, Incoterms defaults, and AI strictness modes. |

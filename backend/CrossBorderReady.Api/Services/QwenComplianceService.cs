@@ -29,7 +29,7 @@ public class QwenComplianceService : IQwenReasoningService
     {
         _logger.LogInformation("Qwen compliance analysis requested for shipment #{ShipmentNumber}", shipment.ShipmentNumber);
 
-        var endpoint = _configuration["AiServices:QwenModelEndpoint"];
+        var endpoint = _configuration["AiServices:QwenModelEndpoint"] ?? "http://127.0.0.1:8000/qwen/analyze";
 
         // Attempt remote Qwen inference if configured
         if (!string.IsNullOrWhiteSpace(endpoint))
@@ -37,7 +37,7 @@ public class QwenComplianceService : IQwenReasoningService
             try
             {
                 using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-                cts.CancelAfter(TimeSpan.FromSeconds(3));
+                cts.CancelAfter(TimeSpan.FromSeconds(30));
 
                 var requestPayload = new
                 {
@@ -49,10 +49,12 @@ public class QwenComplianceService : IQwenReasoningService
                 var response = await _httpClient.PostAsJsonAsync(endpoint, requestPayload, cts.Token);
                 if (response.IsSuccessStatusCode)
                 {
-                    var result = await response.Content.ReadFromJsonAsync<QwenAnalysisResponse>(cancellationToken: cancellationToken);
+                    var result = await response.Content.ReadFromJsonAsync<QwenAnalysisResponse>(
+                        new JsonSerializerOptions { PropertyNameCaseInsensitive = true },
+                        cancellationToken: cancellationToken);
                     if (result != null)
                     {
-                        _logger.LogInformation("Remote Qwen model returned compliance analysis for shipment #{ShipmentNumber}", shipment.ShipmentNumber);
+                        _logger.LogInformation("Remote Qwen & ML model returned compliance analysis for shipment #{ShipmentNumber}", shipment.ShipmentNumber);
                         return result;
                     }
                 }
@@ -80,7 +82,7 @@ public class QwenComplianceService : IQwenReasoningService
 
         if (shipment.DeclaredValue > 0)
         {
-            aiNotes.Add($"Declared cargo transaction value (${shipment.DeclaredValue:N2} {shipment.Currency}) verified from commercial invoice records.");
+            aiNotes.Add($"Declared cargo transaction value ({shipment.DeclaredValue:N2} {shipment.Currency}) verified from commercial invoice records.");
         }
 
         if (shipment.TotalWeight > 0)
@@ -93,7 +95,9 @@ public class QwenComplianceService : IQwenReasoningService
         {
             aiNotes.Add($"Qwen dynamic reasoning ingested {dynamicCount} unstructured document attributes without mandatory schema constraints.");
         }
-        aiNotes.Add($"Trade corridor {shipment.OriginCountry} → {shipment.DestinationCountry} cleared for electronic customs entry (ACE/CDS).");
+        var origLabel = string.IsNullOrWhiteSpace(shipment.OriginCountry) ? "Unspecified" : shipment.OriginCountry;
+        var destLabel = string.IsNullOrWhiteSpace(shipment.DestinationCountry) ? "Unspecified" : shipment.DestinationCountry;
+        aiNotes.Add($"Route status: {origLabel} → {destLabel}.");
 
         var recommendedHsCode = new RecommendedHsCodeDto(
             Code: recCode,
@@ -111,7 +115,7 @@ public class QwenComplianceService : IQwenReasoningService
             Issues: issues,
             AiNotes: aiNotes,
             RecommendedHsCode: recommendedHsCode,
-            AnalyzedAt: DateTime.UtcNow
+            AnalyzedAt: DateTime.Now
         );
     }
 }

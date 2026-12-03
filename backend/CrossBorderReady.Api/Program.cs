@@ -8,6 +8,12 @@ DatabaseInitializer.Initialize();
 
 var builder = WebApplication.CreateBuilder(args);
 
+// Ensure appsettings.json is loaded reliably whether started via `dotnet run` or `dotnet CrossBorderEngine.dll`
+builder.Configuration.AddJsonFile(
+    Path.Combine(AppContext.BaseDirectory, "appsettings.json"),
+    optional: true,
+    reloadOnChange: true);
+
 // Explicitly bind to port 5000 on localhost
 builder.WebHost.UseUrls("http://localhost:5000");
 
@@ -26,7 +32,13 @@ builder.Services.AddCors(options =>
     });
 });
 
+// Bypass system proxy for local AI microservices (FastAPI port 8000 & Ollama port 11434)
+HttpClient.DefaultProxy = new System.Net.WebProxy();
 builder.Services.AddHttpClient();
+builder.Services.ConfigureHttpClientDefaults(http =>
+{
+    http.ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { UseProxy = false });
+});
 
 // Register Core Domain Services & AI Pipelines
 builder.Services.AddSingleton<IAuthService, AuthService>();
@@ -68,8 +80,8 @@ app.MapGet("/api/health", () =>
     return Results.Ok(new
     {
         Status = dbStatus.Connected ? "Healthy" : "Degraded",
-        Service = "UPS CrossBorder Ready .NET 10 API",
-        Timestamp = DateTime.UtcNow,
+        Service = "CrossBorder Ready .NET 10 API",
+        Timestamp = DateTime.Now,
         Port = 5000,
         Database = new
         {
@@ -164,6 +176,7 @@ app.MapPost("/api/qwen/analyze", async (
     var lastDoc = docs.LastOrDefault();
 
     var analysis = await qwenService.AnalyzeComplianceAsync(shipment, lastDoc?.ExtractedFields, ct);
+    shipmentService.SetAnalysisIssues(shipment.ShipmentNumber, analysis.Issues);
     return Results.Ok(analysis);
 })
 .WithName("RunQwenComplianceAnalysis")
@@ -221,7 +234,7 @@ app.MapPost("/api/shipments/{id}/ignore-issue", async (string id, [FromBody] Ign
 app.MapPost("/api/shipments/{id}/exception-note", async (string id, [FromBody] ExceptionNoteRequest request, IShipmentService shipmentService) =>
 {
     var success = await shipmentService.SaveExceptionNoteAsync(id, request.Reason, request.Field ?? "gross_weight");
-    return Results.Ok(new { Success = success, ShipmentId = id, SavedAt = DateTime.UtcNow });
+    return Results.Ok(new { Success = success, ShipmentId = id, SavedAt = DateTime.Now });
 })
 .WithName("SaveExceptionNote")
 .WithTags("Shipments");
@@ -234,9 +247,23 @@ app.MapGet("/api/shipments/{id}/audit", async (string id, IShipmentService shipm
 .WithName("GetAuditTrail")
 .WithTags("Shipments");
 
-app.MapPost("/api/shipments/{id}/submit", async (string id, IShipmentService shipmentService) =>
+app.MapPost("/api/shipments/{id}/submit", async (string id, HttpContext context, IShipmentService shipmentService) =>
 {
-    var response = await shipmentService.SubmitForClearanceAsync(id);
+    SubmitClearanceRequest? req = null;
+    try
+    {
+        using var reader = new StreamReader(context.Request.Body);
+        var body = await reader.ReadToEndAsync();
+        if (!string.IsNullOrWhiteSpace(body))
+        {
+            req = System.Text.Json.JsonSerializer.Deserialize<SubmitClearanceRequest>(
+                body,
+                new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+        }
+    }
+    catch { }
+
+    var response = await shipmentService.SubmitForClearanceAsync(id, req);
     return Results.Ok(response);
 })
 .WithName("SubmitForCustomsClearance")
@@ -272,7 +299,7 @@ app.MapGet("/api/reports/export/csv", async (
 {
     var filter = new ReportQueryFilter(SearchQuery: search);
     var csv = await reportService.ExportReportsCsvAsync(filter);
-    return Results.File(System.Text.Encoding.UTF8.GetBytes(csv), "text/csv", "UPS_Customs_Reports.csv");
+    return Results.File(System.Text.Encoding.UTF8.GetBytes(csv), "text/csv", "CrossBorder_Customs_Reports.csv");
 })
 .WithName("ExportReportsCsv")
 .WithTags("Reports");
@@ -283,7 +310,7 @@ app.MapGet("/api/reports/export.csv", async (
 {
     var filter = new ReportQueryFilter(SearchQuery: search);
     var csv = await reportService.ExportReportsCsvAsync(filter);
-    return Results.File(System.Text.Encoding.UTF8.GetBytes(csv), "text/csv", "UPS_Customs_Reports.csv");
+    return Results.File(System.Text.Encoding.UTF8.GetBytes(csv), "text/csv", "CrossBorder_Customs_Reports.csv");
 })
 .WithName("ExportReportsCsvFile")
 .WithTags("Reports");
@@ -294,6 +321,14 @@ app.MapGet("/api/reports/{id}", async (string id, IReportService reportService) 
     return report != null ? Results.Ok(report) : Results.NotFound(new { Message = $"Report {id} not found." });
 })
 .WithName("GetReportDetails")
+.WithTags("Reports");
+
+app.MapDelete("/api/reports/{id}", async (string id, IReportService reportService) =>
+{
+    var deleted = await reportService.DeleteReportAsync(id);
+    return deleted ? Results.Ok(new { Success = true, DeletedId = id }) : Results.NotFound(new { Message = $"Report {id} not found." });
+})
+.WithName("DeleteReport")
 .WithTags("Reports");
 
 // --- Group: Account Profile & Preferences ---

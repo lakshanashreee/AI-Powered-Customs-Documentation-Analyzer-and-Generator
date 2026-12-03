@@ -94,7 +94,7 @@ public static class DatabaseInitializer
             CREATE TABLE IF NOT EXISTS ShipperProfiles (
                 Id TEXT PRIMARY KEY,
                 CompanyName TEXT NOT NULL,
-                UpsAccountNumber TEXT NOT NULL,
+                BrokerAccountNumber TEXT NOT NULL,
                 CompanyAddress TEXT NOT NULL,
                 Country TEXT NOT NULL,
                 EoriNumber TEXT NOT NULL,
@@ -116,6 +116,9 @@ public static class DatabaseInitializer
                 Status TEXT NOT NULL,
                 IssuesCount INTEGER NOT NULL,
                 ReadinessScore INTEGER NOT NULL,
+                CriticalIssues INTEGER NOT NULL DEFAULT 0,
+                Warnings INTEGER NOT NULL DEFAULT 0,
+                PassedChecks INTEGER NOT NULL DEFAULT 0,
                 Seller TEXT NOT NULL,
                 Buyer TEXT NOT NULL,
                 LineItems TEXT NOT NULL,
@@ -136,9 +139,90 @@ public static class DatabaseInitializer
         ";
         command.ExecuteNonQuery();
 
+        RunSchemaMigrations(connection);
         SeedUsers(connection);
         SeedShipperProfile(connection);
         SeedFaqs(connection);
+    }
+
+    private static void RunSchemaMigrations(SqliteConnection connection)
+    {
+        // Rename legacy UpsAccountNumber column if present
+        var shipperCols = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        using (var colCmd = connection.CreateCommand())
+        {
+            colCmd.CommandText = "PRAGMA table_info(ShipperProfiles);";
+            using var r = colCmd.ExecuteReader();
+            while (r.Read()) shipperCols.Add(r.GetString(1));
+        }
+        if (shipperCols.Contains("UpsAccountNumber") && !shipperCols.Contains("BrokerAccountNumber"))
+        {
+            using var alt = connection.CreateCommand();
+            alt.CommandText = "ALTER TABLE ShipperProfiles RENAME COLUMN UpsAccountNumber TO BrokerAccountNumber;";
+            alt.ExecuteNonQuery();
+        }
+
+        // Add breakdown count columns to ValidationReports if upgrading existing DB
+        var reportCols = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        using (var rColCmd = connection.CreateCommand())
+        {
+            rColCmd.CommandText = "PRAGMA table_info(ValidationReports);";
+            using var r = rColCmd.ExecuteReader();
+            while (r.Read()) reportCols.Add(r.GetString(1));
+        }
+        foreach (var col in new[] { "CriticalIssues", "Warnings", "PassedChecks" })
+        {
+            if (!reportCols.Contains(col))
+            {
+                using var addCmd = connection.CreateCommand();
+                addCmd.CommandText = $"ALTER TABLE ValidationReports ADD COLUMN {col} INTEGER NOT NULL DEFAULT 0;";
+                addCmd.ExecuteNonQuery();
+            }
+        }
+
+        // Migrate legacy user emails if still present
+        using (var uMig = connection.CreateCommand())
+        {
+            uMig.CommandText = @"
+                UPDATE Users SET Email = 'admin@crossborder.io' WHERE LOWER(Email) = 'admin@ups.com';
+                UPDATE Users SET Email = 'broker@crossborder.io' WHERE LOWER(Email) = 'broker@ups.com';
+            ";
+            uMig.ExecuteNonQuery();
+        }
+
+        // Migrate non-sequential legacy ReportIds (e.g., RPT-1347, RPT-0412) into unique RPT-1..N
+        var existingRows = new List<(string RowId, string ReportId, string? SubRef)>();
+        using (var rSel = connection.CreateCommand())
+        {
+            rSel.CommandText = "SELECT rowid, ReportId, SubmittedAt FROM ValidationReports ORDER BY GeneratedDateTime ASC, rowid ASC;";
+            using var r = rSel.ExecuteReader();
+            while (r.Read())
+            {
+                existingRows.Add((r.GetInt64(0).ToString(), r.GetString(1), r.IsDBNull(2) ? null : r.GetString(2)));
+            }
+        }
+
+        bool needsRenumber = existingRows.Any(x =>
+        {
+            var m = System.Text.RegularExpressions.Regex.Match(x.ReportId, @"^RPT-(\d+)$");
+            return !m.Success || !int.TryParse(m.Groups[1].Value, out int n) || n > Math.Max(existingRows.Count + 50, 50);
+        });
+
+        if (needsRenumber && existingRows.Count > 0)
+        {
+            int seq = 1;
+            foreach (var (rowId, _, subRef) in existingRows)
+            {
+                string newId = $"RPT-{seq++}";
+                string? cleanSub = subRef != null ? subRef.Replace("UPS-CB-", "CB-") : null;
+                using var upd = connection.CreateCommand();
+                upd.CommandText = "UPDATE ValidationReports SET ReportId = @NewId, SubmittedAt = @SubRef WHERE rowid = @RowId;";
+                upd.Parameters.AddWithValue("@NewId", newId);
+                upd.Parameters.AddWithValue("@SubRef", (object?)cleanSub ?? DBNull.Value);
+                upd.Parameters.AddWithValue("@RowId", long.Parse(rowId));
+                upd.ExecuteNonQuery();
+            }
+        }
     }
 
     public static DbStatusResult TestConnection()
@@ -180,14 +264,15 @@ public static class DatabaseInitializer
         var usersToSeed = new[]
         {
             ("user-1", "user@customs-ready.com", "User@2026!", "Customs Shipper Lead", "Logistics Manager", "Shipper & Logistics Lead"),
-            ("user-2", "admin@ups.com", "Admin@Customs2026!", "Admin Officer", "Global Customs Admin", "Compliance Administrator"),
-            ("user-3", "broker@ups.com", "Broker@2026!", "Licensed Customs Broker", "Brokerage Operations", "Authorized Customs Broker")
+            ("user-2", "admin@crossborder.io", "Admin@Customs2026!", "Admin Officer", "Global Customs Admin", "Compliance Administrator"),
+            ("user-3", "broker@crossborder.io", "Broker@2026!", "Licensed Customs Broker", "Brokerage Operations", "Authorized Customs Broker")
         };
 
         foreach (var (id, email, password, fullName, role, jobTitle) in usersToSeed)
         {
             using var checkCmd = connection.CreateCommand();
-            checkCmd.CommandText = "SELECT COUNT(*) FROM Users WHERE LOWER(Email) = LOWER(@Email)";
+            checkCmd.CommandText = "SELECT COUNT(*) FROM Users WHERE Id = @Id OR LOWER(Email) = LOWER(@Email);";
+            checkCmd.Parameters.AddWithValue("@Id", id);
             checkCmd.Parameters.AddWithValue("@Email", email);
             var exists = (long)(checkCmd.ExecuteScalar() ?? 0) > 0;
 
@@ -196,7 +281,7 @@ public static class DatabaseInitializer
                 var (hash, salt) = HashPassword(password);
                 using var insertCmd = connection.CreateCommand();
                 insertCmd.CommandText = @"
-                    INSERT INTO Users (Id, Email, PasswordHash, Salt, FullName, Role, JobTitle, CreatedAt)
+                    INSERT OR REPLACE INTO Users (Id, Email, PasswordHash, Salt, FullName, Role, JobTitle, CreatedAt)
                     VALUES (@Id, @Email, @Hash, @Salt, @FullName, @Role, @JobTitle, @CreatedAt);
                 ";
                 insertCmd.Parameters.AddWithValue("@Id", id);
@@ -222,7 +307,7 @@ public static class DatabaseInitializer
         {
             using var insertCmd = connection.CreateCommand();
             insertCmd.CommandText = @"
-                INSERT INTO ShipperProfiles (Id, CompanyName, UpsAccountNumber, CompanyAddress, Country, EoriNumber, Ein, IecGstNumber, DefaultShipperName, DefaultShipperContact, DefaultCurrency, DefaultIncoterms, DefaultCountryOfOrigin)
+                INSERT INTO ShipperProfiles (Id, CompanyName, BrokerAccountNumber, CompanyAddress, Country, EoriNumber, Ein, IecGstNumber, DefaultShipperName, DefaultShipperContact, DefaultCurrency, DefaultIncoterms, DefaultCountryOfOrigin)
                 VALUES ('default-profile', '', '', '', '', '', '', '', '', '', 'USD', 'FOB', '');
             ";
             insertCmd.ExecuteNonQuery();

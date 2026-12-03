@@ -17,7 +17,7 @@ public class PersonalInfoDto
 public class CompanyShipperDetailsDto
 {
     public string CompanyName { get; set; } = "";
-    public string UpsAccountNumber { get; set; } = "";
+    public string BrokerAccountNumber { get; set; } = "";
     public string CompanyAddress { get; set; } = "";
     public string Country { get; set; } = "";
     public string EoriNumber { get; set; } = "";

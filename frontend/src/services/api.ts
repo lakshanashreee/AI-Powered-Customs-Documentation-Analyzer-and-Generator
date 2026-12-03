@@ -23,9 +23,9 @@ export const INITIAL_SHIPMENT_DETAILS: ShipmentDetails = {
   width: '' as any,
   height: '' as any,
   declaredValue: '' as any,
-  currency: 'USD',
-  originCountry: 'India',
-  destinationCountry: 'USA',
+  currency: '',
+  originCountry: '',
+  destinationCountry: '',
   invoiceNumber: '',
   seller: '',
   buyer: ''
@@ -38,12 +38,14 @@ export const INITIAL_AUDIT_RECORDS: AuditRecord[] = [];
 /**
  * Dynamic File Parser (Handles CSV, TXT, PDF, JPG, PNG, Screenshots, Handwritten)
  */
-export async function parseFileDynamic(file: File): Promise<PaddleOcrResult> {
+export async function parseFileDynamic(file: File, backendOffline: boolean = false): Promise<PaddleOcrResult> {
   const ext = file.name.split('.').pop()?.toLowerCase();
   const cleanName = file.name.replace(/\.[^/.]+$/, "");
-  const numMatch = cleanName.match(/\d+/);
+  const isBinaryDoc = ext && ['png', 'jpg', 'jpeg', 'webp', 'bmp', 'tif', 'tiff', 'pdf', 'docx', 'doc', 'xlsx', 'xls'].includes(ext);
+  // Only infer invoiceNo from explicit invoice patterns like INV-1234 in non-hash filenames, never from random hash digits like .96W3bTRf
+  const invMatch = !isBinaryDoc ? cleanName.match(/(?:inv|invoice|bill)[-_ ]?(\d{2,8})/i) : null;
 
-  let invoiceNo = numMatch ? `INV-${numMatch[0]}` : "";
+  let invoiceNo = invMatch ? `INV-${invMatch[1]}` : "";
   let description = "";
   let quantity = 0;
   let totalAmount = 0;
@@ -132,7 +134,9 @@ export async function parseFileDynamic(file: File): Promise<PaddleOcrResult> {
     allFields["file_name"] = file.name;
     allFields["file_type"] = ext || "unknown";
     allFields["file_size_bytes"] = file.size.toString();
-    allFields["ocr_detection_status"] = "No legible text extracted from document";
+    allFields["ocr_detection_status"] = backendOffline && isBinaryDoc
+      ? "Backend API (port 5000) or AI/OCR service (port 8000) offline — run .\\start_all.ps1"
+      : "No legible text extracted from document";
   }
 
   const structuredFields = Object.entries(allFields).map(([k, v]) => {
@@ -178,18 +182,20 @@ export async function parseFileDynamic(file: File): Promise<PaddleOcrResult> {
       invoiceNo,
       invoiceDate: new Date().toISOString().split('T')[0],
       sellerName,
-      sellerAddress: "74 Export Zone, Phase II",
+      sellerAddress: "",
       buyerName,
-      buyerAddress: "500 Gateway Terminal Blvd",
-      items: [
-        {
-          description,
-          quantity,
-          unitPrice,
-          totalPrice: totalAmount,
-          hsCode: hsCode || undefined
-        }
-      ],
+      buyerAddress: "",
+      items: (description || totalAmount > 0)
+        ? [
+            {
+              description,
+              quantity,
+              unitPrice,
+              totalPrice: totalAmount,
+              hsCode: hsCode || undefined
+            }
+          ]
+        : [],
       subtotal: totalAmount,
       totalAmount,
       currency,
@@ -451,6 +457,7 @@ export const ApiService = {
    * Ingestion: Uploads document to .NET PaddleOCR microservice or parses locally
    */
   async extractDocumentWithPaddleOcr(file: File, shipmentNumber: string = '0412'): Promise<PaddleOcrResult> {
+    let backendOffline = false;
     try {
       const formData = new FormData();
       formData.append('document', file);
@@ -462,42 +469,70 @@ export const ApiService = {
 
       if (res.ok) {
         const data = await res.json();
+        const qty = data.extractedFields?.totalQuantity ?? 0;
+        const totAmt = data.extractedFields?.totalAmount ?? 0;
+        const unitP = qty > 0 ? +(totAmt / qty).toFixed(2) : totAmt;
+        const rawCurr = data.extractedFields?.currency ?? '';
+        const backendItems = Array.isArray(data.extractedFields?.items) && data.extractedFields.items.length > 0
+          ? data.extractedFields.items.map((it: any, idx: number) => ({
+              productIndex: it.productIndex ?? idx + 1,
+              description: it.description || '',
+              quantity: it.quantity ?? 0,
+              quantityText: it.quantityText || String(it.quantity ?? ''),
+              rate: it.rate || '',
+              unitPrice: it.unitPrice ?? 0,
+              totalPrice: it.totalPrice ?? 0,
+              currency: it.currency ?? rawCurr,
+              hsCode: it.hsCode || undefined
+            }))
+          : (data.extractedFields?.lineItemDescription
+              ? [{
+                  productIndex: 1,
+                  description: data.extractedFields.lineItemDescription,
+                  quantity: qty,
+                  quantityText: String(qty || 1),
+                  rate: '',
+                  unitPrice: unitP,
+                  totalPrice: totAmt,
+                  currency: rawCurr,
+                  hsCode: data.extractedFields?.hsCode || undefined
+                }]
+              : []);
+
         return {
           fileName: data.fileName || file.name,
           extractedFields: {
-            invoiceNo: data.extractedFields?.invoiceNumber || `INV-${shipmentNumber}`,
+            invoiceNo: data.extractedFields?.invoiceNumber || '',
             invoiceDate: data.extractedFields?.invoiceDate || new Date().toISOString().split('T')[0],
-            sellerName: data.extractedFields?.sellerName || 'Apex Global Supplies',
-            sellerAddress: data.extractedFields?.sellerAddress || '74 Export Zone, Phase II',
-            buyerName: data.extractedFields?.buyerName || 'TransGlobal Logistics Inc.',
-            buyerAddress: data.extractedFields?.buyerAddress || '500 Gateway Terminal Blvd',
-            items: [
-              {
-                description: data.extractedFields?.lineItemDescription || 'Commercial Merchandise Cargo',
-                quantity: data.extractedFields?.totalQuantity || 100,
-                unitPrice: data.extractedFields?.unitPrice || 15,
-                totalPrice: data.extractedFields?.totalAmount || 1500,
-                hsCode: data.extractedFields?.hsCode || undefined
-              }
-            ],
-            subtotal: data.extractedFields?.subtotal || data.extractedFields?.totalAmount || 1500,
-            totalAmount: data.extractedFields?.totalAmount || 1500,
-            currency: data.extractedFields?.currency || 'USD',
-            grossWeightKg: data.extractedFields?.grossWeightKg || 25,
+            sellerName: data.extractedFields?.sellerName || '',
+            sellerAddress: data.extractedFields?.sellerAddress || '',
+            buyerName: data.extractedFields?.buyerName || '',
+            buyerAddress: data.extractedFields?.buyerAddress || '',
+            items: backendItems,
+            subtotal: data.extractedFields?.subtotal ?? totAmt,
+            totalAmount: totAmt,
+            currency: rawCurr,
+            grossWeightKg: data.extractedFields?.grossWeightKg ?? 0,
+            totalQuantity: qty,
+            lineItemDescription: data.extractedFields?.lineItemDescription || '',
             hsCode: data.extractedFields?.hsCode || undefined,
+            originCountry: data.extractedFields?.originCountry || data.extractedFields?.allFields?.origin_country || '',
+            destinationCountry: data.extractedFields?.destinationCountry || data.extractedFields?.allFields?.destination_country || '',
             allFields: data.extractedFields?.allFields,
             structuredFields: data.extractedFields?.structuredFields,
             tabularRows: data.extractedFields?.tabularRows
           },
-          rawConfidence: data.confidence || 0.984,
+          rawConfidence: data.confidence || 0.96,
           processingTimeMs: data.processingTimeMs || 420
         };
       }
+      backendOffline = res.status >= 500;
     } catch {
       // Backend offline fallback to dynamic parser
+      backendOffline = true;
     }
 
-    return await parseFileDynamic(file);
+    return await parseFileDynamic(file, backendOffline);
   },
 
   /**
@@ -505,28 +540,38 @@ export const ApiService = {
    */
   async runQwenComplianceAnalysis(
     shipment: ShipmentDetails,
-    extracted?: PaddleOcrResult['extractedFields']
+    extracted?: PaddleOcrResult['extractedFields'],
+    manualMeta?: { originManual?: boolean; destManual?: boolean }
   ): Promise<QwenAnalysisResponse> {
     try {
+      const mergedExtra: Record<string, string> = { ...(extracted?.allFields || {}) };
+      if (manualMeta?.originManual) mergedExtra['origin_entry_mode'] = 'Manual';
+      if (manualMeta?.destManual) mergedExtra['destination_entry_mode'] = 'Manual';
+      if (extracted?.items && extracted.items.length > 0) {
+        extracted.items.forEach((p, idx) => {
+          mergedExtra[`product_${p.productIndex ?? idx + 1}`] = `${p.description} (${p.quantityText || p.quantity} = ${p.totalPrice} ${p.currency || extracted.currency || ''})`;
+        });
+      }
+
       const res = await fetch(`${API_BASE_URL}/qwen/analyze`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           shipmentNumber: shipment.shipmentNumber,
           productDescription: shipment.productDescription,
-          quantity: shipment.quantity,
-          totalWeight: shipment.totalWeight,
-          length: shipment.length,
-          width: shipment.width,
-          height: shipment.height,
-          declaredValue: shipment.declaredValue,
-          currency: shipment.currency,
-          originCountry: shipment.originCountry,
-          destinationCountry: shipment.destinationCountry,
+          quantity: Number(shipment.quantity) || 0,
+          totalWeight: Number(shipment.totalWeight) || 0,
+          length: Number(shipment.length) || 0,
+          width: Number(shipment.width) || 0,
+          height: Number(shipment.height) || 0,
+          declaredValue: Number(shipment.declaredValue) || 0,
+          currency: shipment.currency || extracted?.currency || '',
+          originCountry: shipment.originCountry || '',
+          destinationCountry: shipment.destinationCountry || '',
           invoiceNumber: extracted?.invoiceNo || shipment.invoiceNumber,
           seller: extracted?.sellerName || shipment.seller,
           buyer: extracted?.buyerName || shipment.buyer,
-          additionalCustomsData: extracted?.allFields
+          additionalCustomsData: mergedExtra
         })
       });
 
@@ -534,7 +579,7 @@ export const ApiService = {
         const data = await res.json();
         return {
           shipmentId: data.shipmentId || shipment.shipmentNumber,
-          readinessScore: data.readinessScore || 85,
+          readinessScore: typeof data.readinessScore === 'number' ? data.readinessScore : 82,
           issues: data.issues || [],
           aiNotes: data.aiNotes || [
             'All line items evaluated against World Customs Organization (WCO) tariff rules.'
@@ -625,20 +670,23 @@ export const ApiService = {
   async submitCustomsClearance(
     shipmentId: string,
     notes: ExceptionNote[],
-    audit: AuditRecord[]
-  ): Promise<{ success: boolean; submissionReference: string; submittedAt: string }> {
+    audit: AuditRecord[],
+    payload?: Record<string, any>
+  ): Promise<{ success: boolean; submissionReference: string; submittedAt: string; finalReadinessScore?: number; report?: any }> {
     try {
       const res = await fetch(`${API_BASE_URL}/shipments/${shipmentId}/submit`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ notes, audit })
+        body: JSON.stringify({ notes, audit, ...(payload || {}) })
       });
       if (res.ok) {
         const data = await res.json();
         return {
           success: true,
-          submissionReference: data.submissionReference || `UPS-CB-2026-${shipmentId}-X99`,
-          submittedAt: data.submittedAt || new Date().toISOString()
+          submissionReference: data.submissionReference || `CB-2026-${shipmentId}-X99`,
+          submittedAt: data.submittedAt || new Date().toISOString(),
+          finalReadinessScore: data.finalReadinessScore,
+          report: data.report
         };
       }
     } catch {
@@ -647,41 +695,46 @@ export const ApiService = {
 
     return {
       success: true,
-      submissionReference: `UPS-CB-2026-${shipmentId}-X99`,
+      submissionReference: `CB-2026-${shipmentId}-X99`,
       submittedAt: new Date().toISOString()
     };
   },
 
-  async askAiAssistant(message: string, context?: string): Promise<{ response: string; followUps: string[] }> {
+  async askAiAssistant(
+    message: string,
+    context?: string,
+    history?: Array<{ sender: string; content: string }>,
+    source: 'copilot' | 'helpline' = 'copilot'
+  ): Promise<{ response: string; followUps: string[]; modelUsed?: string }> {
     try {
       const res = await fetch(`${API_BASE_URL}/chat/ask`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ message, context })
+        body: JSON.stringify({
+          message,
+          context,
+          history: history?.map(h => ({
+            sender: h.sender,
+            content: h.content,
+            timestamp: new Date().toISOString()
+          })),
+          source
+        })
       });
       if (res.ok) {
         const data = await res.json();
         return {
           response: data.response,
-          followUps: data.suggestedFollowUps || []
+          followUps: data.suggestedFollowUps || [],
+          modelUsed: data.modelUsed
         };
       }
     } catch {
-      // Fallback
-    }
-
-    const lower = message.toLowerCase();
-    let reply = "I analyzed your customs query using our compliance knowledge base. You can upload commercial documents (PDF, JPG, PNG, CSV, handwritten scans) to automatically cross-check declared values, weights, and tariff codes.";
-    if (lower.includes('flagged') || lower.includes('why')) {
-      reply = "An invoice is flagged when declared shipping entries mismatch commercial invoice records. For instance, if invoice declared total does not match entered declared value, or when the HS code is missing, customs regulations require alignment before filing.";
-    } else if (lower.includes('missing') || lower.includes('hs code')) {
-      reply = "To resolve missing HS codes, navigate to Step 3 (Review & Fix). Select the HS code issue and click 'Accept fix' to apply the AI-recommended tariff classification, or click 'Edit manually' to enter your specific code.";
-    } else if (lower.includes('csv') || lower.includes('upload') || lower.includes('file')) {
-      reply = "You can upload Commercial Invoices in CSV, TXT, PDF, JPG, PNG, or screenshot/handwritten formats. You can also test by clicking 'Load Sample CSV' on Step 1 to test immediate field extraction!";
+      // Backend offline fallback
     }
 
     return {
-      response: reply,
+      response: 'Unable to reach the backend AI assistant service. Please ensure the .NET API (port 5000) and local AI runtime are running.',
       followUps: ["Why was my invoice flagged?", "How do I fix missing fields?", "Which files can I upload?"]
     };
   },
@@ -722,6 +775,15 @@ export const ApiService = {
       // Fallback
     }
     return { reports: [], totalCount: 0, stats: { totalReports: 0, passedCount: 0, needsReviewCount: 0, failedCount: 0 } };
+  },
+
+  async deleteReport(id: string): Promise<boolean> {
+    try {
+      const res = await fetch(`${API_BASE_URL}/reports/${encodeURIComponent(id)}`, { method: 'DELETE' });
+      return res.ok;
+    } catch {
+      return false;
+    }
   },
 
   async getFaqs(): Promise<any[]> {

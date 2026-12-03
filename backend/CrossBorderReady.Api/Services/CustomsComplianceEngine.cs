@@ -74,8 +74,8 @@ public class CustomsComplianceEngine : ICustomsRuleEngine
                     break;
                 }
             }
-            if (string.IsNullOrWhiteSpace(invoiceCurrency)) invoiceCurrency = "USD";
         }
+        invoiceCurrency = invoiceCurrency?.Trim() ?? "";
 
         // 3. Resolve Weight
         decimal invoiceWeight = invoiceData?.GrossWeightKg ?? shipment.TotalWeight;
@@ -131,27 +131,28 @@ public class CustomsComplianceEngine : ICustomsRuleEngine
         }
 
         var (recCode, recDesc) = RecommendHsCode(itemDesc);
+        string formattedMoney = FormatMoney(invoiceTotal, invoiceCurrency);
 
         // -------------------------------------------------------------
-        // CHECK 1: Harmonized System (HS) Tariff Code (Statutory Blocker)
+        // CHECK 1: Harmonized System (HS) Tariff Code (Advisory — Non-Blocking)
         // -------------------------------------------------------------
         if (string.IsNullOrWhiteSpace(currentHsCode) || currentHsCode.Equals("Missing", StringComparison.OrdinalIgnoreCase))
         {
             issues.Add(new ValidationIssueDto(
                 Id: "issue-1",
                 Field: "hs_code",
-                DisplayName: "HS code",
-                Severity: "critical",
-                InvoiceValue: "Missing",
+                DisplayName: "HS code (Optional / Advisory)",
+                Severity: "warning",
+                InvoiceValue: "Not in document",
                 EnteredValue: "—",
-                Title: "HS code",
-                Description: "The Harmonized System (HS) code is missing from the invoice. Customs authorities mandate a 6-digit tariff code for border clearance.",
-                WhyItMatters: "Missing HS codes block automated customs declaration filings (ACE / CDS) and lead to port-of-entry cargo holds.",
-                CorrectionGuidance: $"Assign recommended tariff classification {recCode} ({recDesc}) or enter a verified 6-digit tariff code.",
+                Title: "HS code not listed in document",
+                Description: $"No HS tariff code was written on the uploaded document. Based on extracted item details, AI suggests {recCode} ({recDesc}).",
+                WhyItMatters: "Informational notice: for cross-border customs filings (ACE / CDS), assigning an HS code is recommended, though omitted in local/receipt invoices.",
+                CorrectionGuidance: $"Optionally accept recommended HS classification {recCode} ({recDesc}) or enter your own code.",
                 SuggestedCorrection: $"Add HS Code: {recCode} ({recDesc})",
-                SourceReference: $"{invoiceName} - Line items table",
+                SourceReference: $"{invoiceName} - Line items",
                 Status: "open",
-                IsBlocking: true,
+                IsBlocking: false,
                 BoxId: "box-hscode"
             ));
         }
@@ -177,7 +178,7 @@ public class CustomsComplianceEngine : ICustomsRuleEngine
         }
 
         // -------------------------------------------------------------
-        // CHECK 2: Declared Value Check (Customs Valuation Agreement)
+        // CHECK 2: Declared Value Check (Uses Extracted Currency)
         // -------------------------------------------------------------
         if (invoiceTotal <= 0)
         {
@@ -185,17 +186,17 @@ public class CustomsComplianceEngine : ICustomsRuleEngine
                 Id: "issue-2",
                 Field: "declared_value",
                 DisplayName: "Declared value",
-                Severity: "critical",
-                InvoiceValue: "Missing / $0.00",
+                Severity: "warning",
+                InvoiceValue: "Not detected",
                 EnteredValue: "—",
-                Title: "Declared value",
-                Description: "Commercial invoice must specify a total declared customs transaction value greater than 0.",
-                WhyItMatters: "Customs authorities assess statutory import duties and tariffs based on the total declared transaction value.",
-                CorrectionGuidance: "Specify the verified transaction value and currency for this shipment.",
-                SuggestedCorrection: "Provide declared customs value",
+                Title: "Total value not specified in document",
+                Description: "No monetary total was detected in the uploaded document.",
+                WhyItMatters: "Advisory notice: commercial customs valuation uses the total transaction value when present.",
+                CorrectionGuidance: "Optionally specify the transaction value and currency if applicable.",
+                SuggestedCorrection: "Optionally add declared value",
                 SourceReference: $"{invoiceName} - Invoice total",
                 Status: "open",
-                IsBlocking: true,
+                IsBlocking: false,
                 BoxId: "box-total"
             ));
         }
@@ -206,11 +207,11 @@ public class CustomsComplianceEngine : ICustomsRuleEngine
                 Field: "declared_value",
                 DisplayName: "Declared value",
                 Severity: "passed",
-                InvoiceValue: $"${invoiceTotal:N2} {invoiceCurrency}",
-                EnteredValue: $"${invoiceTotal:N2} {invoiceCurrency}",
+                InvoiceValue: formattedMoney,
+                EnteredValue: formattedMoney,
                 Title: "Declared value verified",
-                Description: $"Declared customs value of ${invoiceTotal:N2} {invoiceCurrency} extracted from commercial invoice records.",
-                WhyItMatters: "Valid declared value enables accurate statutory tariff and tax calculation without customs valuation penalties.",
+                Description: $"Declared value of {formattedMoney} extracted directly from the uploaded document.",
+                WhyItMatters: "Valid declared value and currency accurately preserved.",
                 CorrectionGuidance: "No action required.",
                 SuggestedCorrection: "Verified",
                 SourceReference: $"{invoiceName} - Invoice total",
@@ -331,17 +332,17 @@ public class CustomsComplianceEngine : ICustomsRuleEngine
                 Id: "issue-seller",
                 Field: "seller_name",
                 DisplayName: "Exporter / Seller",
-                Severity: "critical",
-                InvoiceValue: "Missing from document",
+                Severity: "warning",
+                InvoiceValue: "Not in document",
                 EnteredValue: string.IsNullOrWhiteSpace(shipment.Seller) ? "—" : shipment.Seller,
-                Title: "Exporter / Seller company missing",
-                Description: "The uploaded commercial invoice does not identify the Exporter or Seller company name. Customs authorities require an identifiable legal Shipper of Record for border clearance.",
-                WhyItMatters: "Unidentified shipper documentation is an immediate statutory blocker for export declaration filings.",
-                CorrectionGuidance: "Enter the registered legal company name of the exporting entity.",
-                SuggestedCorrection: "Provide verified legal Exporter / Seller company name",
+                Title: "Exporter / Seller not found in document",
+                Description: "The uploaded document does not explicitly list an Exporter / Seller company name.",
+                WhyItMatters: "Informational notice: international commercial declarations normally identify a shipper/issuer, though local sheets or job orders may omit it.",
+                CorrectionGuidance: "Optionally enter the legal Exporter / Seller name if applicable.",
+                SuggestedCorrection: "Optionally specify Exporter / Seller name",
                 SourceReference: $"{invoiceName} - Shipper block",
                 Status: "open",
-                IsBlocking: true,
+                IsBlocking: false,
                 BoxId: "box-seller"
             ));
         }
@@ -389,17 +390,17 @@ public class CustomsComplianceEngine : ICustomsRuleEngine
                 Id: "issue-buyer",
                 Field: "buyer_name",
                 DisplayName: "Consignee / Buyer",
-                Severity: "critical",
-                InvoiceValue: "Missing from document",
+                Severity: "warning",
+                InvoiceValue: "Not in document",
                 EnteredValue: string.IsNullOrWhiteSpace(shipment.Buyer) ? "—" : shipment.Buyer,
-                Title: "Consignee / Buyer missing",
-                Description: "The uploaded invoice does not identify the Importer or Consignee company name. Electronic customs declarations mandate a registered Importer of Record.",
-                WhyItMatters: "Customs declaration cannot be assigned to an Importer of Record for statutory duty assessment.",
-                CorrectionGuidance: "Specify the verified receiving company or buyer name.",
-                SuggestedCorrection: "Provide verified Consignee company name",
+                Title: "Consignee / Buyer not found in document",
+                Description: "The uploaded document does not specify a Buyer / Consignee name.",
+                WhyItMatters: "Informational notice: retail receipts and internal manifests often omit the buyer name; no hard error.",
+                CorrectionGuidance: "Optionally enter the receiving buyer or consignee if needed for export.",
+                SuggestedCorrection: "Optionally specify Consignee / Buyer name",
                 SourceReference: $"{invoiceName} - Consignee block",
                 Status: "open",
-                IsBlocking: true,
+                IsBlocking: false,
                 BoxId: "box-buyer"
             ));
         }
@@ -425,27 +426,53 @@ public class CustomsComplianceEngine : ICustomsRuleEngine
         }
 
         // -------------------------------------------------------------
-        // CHECK 6: Bilateral Trade Corridor & Sanctions Screening
+        // CHECK 6: Trade Corridor (Zero Assumed Defaults; Track Manual Entries)
         // -------------------------------------------------------------
-        var origin = string.IsNullOrWhiteSpace(shipment.OriginCountry) ? "India" : shipment.OriginCountry;
-        var destination = string.IsNullOrWhiteSpace(shipment.DestinationCountry) ? "USA" : shipment.DestinationCountry;
+        var origin = string.IsNullOrWhiteSpace(shipment.OriginCountry) ? "Not specified" : shipment.OriginCountry;
+        var destination = string.IsNullOrWhiteSpace(shipment.DestinationCountry) ? "Not specified" : shipment.DestinationCountry;
+        bool isOriginManual = allFields.TryGetValue("origin_entry_mode", out var om) && om.Equals("Manual", StringComparison.OrdinalIgnoreCase);
+        bool isDestManual = allFields.TryGetValue("destination_entry_mode", out var dm) && dm.Equals("Manual", StringComparison.OrdinalIgnoreCase);
 
-        issues.Add(new ValidationIssueDto(
-            Id: "issue-pass-corridor",
-            Field: "trade_corridor",
-            DisplayName: "Trade corridor & sanctions",
-            Severity: "passed",
-            InvoiceValue: $"{origin} → {destination}",
-            EnteredValue: $"{origin} → {destination}",
-            Title: "Sanctions screening cleared",
-            Description: $"Bilateral trade corridor {origin} to {destination} cleared against OFAC, BIS Entity List, and UN Sanctions registers.",
-            WhyItMatters: "Ensures legal export/import compliance without secondary licensing restrictions.",
-            CorrectionGuidance: "No action required.",
-            SuggestedCorrection: "Approved corridor",
-            SourceReference: $"{invoiceName} - Shipping route",
-            Status: "open",
-            IsBlocking: false
-        ));
+        if (string.IsNullOrWhiteSpace(shipment.OriginCountry) && string.IsNullOrWhiteSpace(shipment.DestinationCountry))
+        {
+            issues.Add(new ValidationIssueDto(
+                Id: "issue-corridor-notice",
+                Field: "trade_corridor",
+                DisplayName: "Origin & Destination (Optional)",
+                Severity: "warning",
+                InvoiceValue: "Not specified in document",
+                EnteredValue: "Not specified",
+                Title: "Source / Destination not present in document",
+                Description: "Neither Source/Origin nor Destination place was written on the uploaded document. CrossBorder Ready does not assume any default country.",
+                WhyItMatters: "Advisory notice: you may optionally enter a Source or Destination place in Step 1 Customs Summary if known, or proceed analyzing the given document data.",
+                CorrectionGuidance: "Optional: enter Source/Origin or Destination manually if applicable.",
+                SuggestedCorrection: "Optionally specify Origin / Destination",
+                SourceReference: $"{invoiceName} - Route",
+                Status: "open",
+                IsBlocking: false
+            ));
+        }
+        else
+        {
+            string origLabel = isOriginManual ? $"{origin} (Manual)" : origin;
+            string destLabel = isDestManual ? $"{destination} (Manual)" : destination;
+            issues.Add(new ValidationIssueDto(
+                Id: "issue-pass-corridor",
+                Field: "trade_corridor",
+                DisplayName: "Trade corridor",
+                Severity: "passed",
+                InvoiceValue: $"{origLabel} → {destLabel}",
+                EnteredValue: $"{origLabel} → {destLabel}",
+                Title: "Route / Location recorded",
+                Description: $"Recorded route: {origLabel} to {destLabel}. No unverified default assumptions applied.",
+                WhyItMatters: "Preserves exact document places and any manual entries provided by the uploader.",
+                CorrectionGuidance: "No action required.",
+                SuggestedCorrection: "Verified",
+                SourceReference: $"{invoiceName} - Shipping route",
+                Status: "open",
+                IsBlocking: false
+            ));
+        }
 
         // -------------------------------------------------------------
         // CHECK 7: Dynamic Unstructured Metadata Evaluation
@@ -476,11 +503,10 @@ public class CustomsComplianceEngine : ICustomsRuleEngine
         // Calculate dynamic readiness score
         int criticalCount = issues.Count(i => i.Severity == "critical" && i.Status == "open");
         int warningsCount = issues.Count(i => i.Severity == "warning" && i.Status == "open");
-        int passedCount = issues.Count(i => i.Severity == "passed" || i.Status == "corrected") + 10;
+        int ignoredCount = issues.Count(i => i.Status == "ignored");
+        int passedCount = issues.Count(i => i.Severity == "passed" || i.Status == "corrected" || i.Status == "updated" || i.Status == "added");
 
-        int readinessScore = 100 - (criticalCount * 18) - (warningsCount * 6);
-        if (readinessScore < 10) readinessScore = 10;
-        if (readinessScore > 100) readinessScore = 100;
+        int readinessScore = Math.Clamp(100 - (criticalCount * 20) - (warningsCount * 6) - (ignoredCount * 3), 10, 100);
 
         return (readinessScore, criticalCount, warningsCount, passedCount, issues);
     }
@@ -489,6 +515,20 @@ public class CustomsComplianceEngine : ICustomsRuleEngine
     {
         var desc = (productDescription ?? "").ToLowerInvariant();
 
+        if (desc.Contains("banana") || desc.Contains("plantain"))
+            return ("0803.90", "Bananas, including plantains, fresh or dried");
+        if (desc.Contains("apple"))
+            return ("0808.10", "Apples, fresh");
+        if (desc.Contains("milk") || desc.Contains("dairy") || desc.Contains("cream"))
+            return ("0401.20", "Milk and cream, not concentrated");
+        if (desc.Contains("boiler") || desc.Contains("service kit"))
+            return ("8403.90", "Parts of central heating boilers");
+        if (desc.Contains("gauge") || desc.Contains("pressure"))
+            return ("9026.20", "Instruments for measuring or checking pressure");
+        if (desc.Contains("washer") || desc.Contains("gasket") || desc.Contains("seal"))
+            return ("4016.93", "Gaskets, washers and other seals of vulcanized rubber");
+        if (desc.Contains("valve"))
+            return ("8481.80", "Taps, cocks, valves and similar appliances");
         if (desc.Contains("bearing") || desc.Contains("roller") || desc.Contains("ball"))
             return ("8482.10", "Ball or roller bearings and component assemblies");
         if (desc.Contains("leather") || desc.Contains("bag") || desc.Contains("wallet") || desc.Contains("case"))
@@ -509,6 +549,22 @@ public class CustomsComplianceEngine : ICustomsRuleEngine
             return ("2106.90", "Food preparations not elsewhere specified or included");
 
         return ("8482.10", "Industrial mechanical assemblies and components");
+    }
+
+    private static string FormatMoney(decimal amount, string currency)
+    {
+        var c = (currency ?? "").Trim().ToUpperInvariant();
+        string sym = c switch
+        {
+            "INR" => "₹",
+            "GBP" => "£",
+            "EUR" => "€",
+            "JPY" or "CNY" => "¥",
+            "USD" or "CAD" or "AUD" or "SGD" => "$",
+            _ => ""
+        };
+        string amtStr = amount % 1 == 0 ? $"{amount:N0}" : $"{amount:N2}";
+        return string.IsNullOrWhiteSpace(c) ? amtStr : $"{sym}{amtStr} {c}";
     }
 }
 

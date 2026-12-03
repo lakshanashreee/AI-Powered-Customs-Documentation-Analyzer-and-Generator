@@ -9,6 +9,7 @@ import {
   Database
 } from 'lucide-react';
 import { ApiService } from '../../services/api';
+import { useShipment } from '../../context/ShipmentContext';
 
 interface FaqItem {
   id: string;
@@ -84,6 +85,7 @@ interface ChatMessage {
 }
 
 export const HelpSupportView: React.FC = () => {
+  const { shipmentDetails, issues, readinessScore, lastExtractedFields, documents, reports, auditRecords, customInvoiceName } = useShipment();
   const [searchQuery, setSearchQuery] = useState('');
   const [expandedFaqId, setExpandedFaqId] = useState<string | null>('faq-3');
   const [faqList, setFaqList] = useState<FaqItem[]>(FAQS);
@@ -109,26 +111,8 @@ export const HelpSupportView: React.FC = () => {
     {
       id: 'm1',
       sender: 'assistant',
-      text: 'Hi! I can help explain validation results, document requirements and reports. What can I help you with?',
-      timestamp: '10:30 AM'
-    },
-    {
-      id: 'm2',
-      sender: 'user',
-      text: 'Why was my invoice flagged?',
-      timestamp: '10:31 AM'
-    },
-    {
-      id: 'm3',
-      sender: 'assistant',
-      text: `An invoice may be flagged when required information is missing or doesn't match your shipment details. Common reasons include:
-
-• Missing HS code or incomplete consignee address
-• Declared value different from the invoice total
-• Inconsistent quantities, dimensions or weights
-
-Open Validation results to review each highlighted field. Confirm the source invoice, correct the details and select Re-validate.`,
-      timestamp: '10:31 AM'
+      text: 'Hi! I am powered by CrossBorder-Qwen. Ask me any new question about international customs regulations, HS classification, Incoterms, your uploaded invoice, or platform workflows.',
+      timestamp: 'Now'
     }
   ]);
 
@@ -169,14 +153,31 @@ Open Validation results to review each highlighted field. Confirm the source inv
     setIsTyping(true);
 
     try {
-      const res = await ApiService.askAiAssistant(text);
+      const openIssues = issues
+        .filter((i) => i.status === 'open' && i.severity !== 'passed')
+        .map((i) => `${i.displayName} (${i.severity}): ${i.description}`)
+        .join('; ');
+      const fixedIssues = issues
+        .filter((i) => i.status === 'corrected' || i.status === 'updated' || i.status === 'added')
+        .map((i) => `${i.displayName}: ${i.enteredValue}`)
+        .join('; ');
+      const extractedSummary = lastExtractedFields?.allFields
+        ? Object.entries(lastExtractedFields.allFields).slice(0, 20).map(([k, v]) => `${k}=${v}`).join(', ')
+        : 'None uploaded yet';
+      const reportsSummary = reports.length > 0
+        ? reports.slice(0, 10).map((r) => `${r.reportId} (${r.invoiceName}, ${r.status}, ${r.readinessScore}/100)`).join(' | ')
+        : 'None';
+      const context = `Helpline Context: Shipment #${shipmentDetails.shipmentNumber}; Stored Invoice Name: ${customInvoiceName || documents[0]?.fileName || 'None'}; Seller: ${shipmentDetails.seller || 'Not listed'}; Buyer: ${shipmentDetails.buyer || 'Not listed'}; Cargo: "${shipmentDetails.productDescription || 'Not listed'}"; Value: ${shipmentDetails.declaredValue || 0} ${shipmentDetails.currency || ''}; Weight: ${shipmentDetails.totalWeight || 0} kg; Readiness: ${readinessScore}/100; Fixed: ${fixedIssues || 'None'}; Audit: ${auditRecords.map((a) => `${a.field}=${a.corrected}`).join(', ') || 'None'}; Docs: ${documents.map((d) => d.fileName).join(', ') || 'None'}; Extracted Fields: ${extractedSummary}; Open Discrepancies: ${openIssues || 'None'}; Reports (${reports.length}): ${reportsSummary}.`;
+      const history = messages.slice(-6).map((m) => ({ sender: m.sender, content: m.text }));
+
+      const res = await ApiService.askAiAssistant(text, context, history, 'helpline');
       setMessages((prev) => [
         ...prev,
         {
           id: `asst-${Date.now()}`,
           sender: 'assistant',
           text: res.response,
-          timestamp: 'Just now'
+          timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
         }
       ]);
     } catch {
@@ -230,7 +231,7 @@ Open Validation results to review each highlighted field. Confirm the source inv
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search FAQs and help articles..."
-            className="w-full pl-10 pr-4 py-2 text-xs sm:text-sm rounded-xl border border-gray-200 focus:border-ups-gold outline-none placeholder:text-gray-400"
+            className="w-full pl-10 pr-4 py-2 text-xs sm:text-sm rounded-xl border border-gray-200 focus:border-cb-gold outline-none placeholder:text-gray-400"
           />
         </div>
       </div>
@@ -244,11 +245,10 @@ Open Validation results to review each highlighted field. Confirm the source inv
               <h2 className="text-base font-bold text-gray-900">
                 Frequently Asked Questions
               </h2>
-              <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${
-                isDbLoaded
-                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                  : 'bg-amber-50 text-amber-700 border-amber-200'
-              }`}>
+              <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${isDbLoaded
+                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                : 'bg-amber-50 text-amber-700 border-amber-200'
+                }`}>
                 <Database className="w-3 h-3" />
                 {isDbLoaded ? 'SQLite Live DB' : 'SQLite Standby'}
               </span>
@@ -275,7 +275,7 @@ Open Validation results to review each highlighted field. Confirm the source inv
                         <div key={faq.id} className="py-3">
                           <button
                             onClick={() => handleToggleFaq(faq.id)}
-                            className="w-full flex items-center justify-between text-left text-xs font-bold text-gray-900 hover:text-ups-brown transition-colors group"
+                            className="w-full flex items-center justify-between text-left text-xs font-bold text-gray-900 hover:text-cb-brown transition-colors group"
                           >
                             <span>{faq.question}</span>
                             {isExpanded ? (
@@ -304,8 +304,8 @@ Open Validation results to review each highlighted field. Confirm the source inv
           {/* Chat Header */}
           <div className="p-4 sm:p-5 border-b border-gray-100 flex items-center justify-between bg-gradient-to-r from-amber-50/50 to-white">
             <div className="flex items-center gap-3">
-              <div className="w-8 h-8 rounded-xl bg-amber-100 border border-amber-200 text-ups-brown flex items-center justify-center">
-                <Sparkles className="w-4 h-4 text-ups-gold-dark" />
+              <div className="w-8 h-8 rounded-xl bg-amber-100 border border-amber-200 text-cb-brown flex items-center justify-center">
+                <Sparkles className="w-4 h-4 text-cb-gold-dark" />
               </div>
               <div>
                 <h3 className="text-sm font-bold text-gray-900">
@@ -319,7 +319,7 @@ Open Validation results to review each highlighted field. Confirm the source inv
 
             <button
               onClick={handleClearChat}
-              className="text-xs font-semibold text-gray-500 hover:text-ups-brown underline"
+              className="text-xs font-semibold text-gray-500 hover:text-cb-brown underline"
             >
               Clear Chat
             </button>
@@ -340,11 +340,10 @@ Open Validation results to review each highlighted field. Confirm the source inv
                   </span>
 
                   <div
-                    className={`max-w-[88%] p-3.5 rounded-2xl whitespace-pre-line leading-relaxed ${
-                      isAssistant
-                        ? 'bg-gray-50 border border-gray-200 text-gray-800'
-                        : 'bg-amber-100/90 text-amber-950 font-medium'
-                    }`}
+                    className={`max-w-[88%] p-3.5 rounded-2xl whitespace-pre-line leading-relaxed ${isAssistant
+                      ? 'bg-gray-50 border border-gray-200 text-gray-800'
+                      : 'bg-amber-100/90 text-amber-950 font-medium'
+                      }`}
                   >
                     {msg.text}
                   </div>
@@ -354,7 +353,7 @@ Open Validation results to review each highlighted field. Confirm the source inv
 
             {isTyping && (
               <div className="flex items-center gap-1.5 text-xs text-gray-400 pl-1">
-                <Bot className="w-3.5 h-3.5 text-ups-gold-dark animate-bounce" />
+                <Bot className="w-3.5 h-3.5 text-cb-gold-dark animate-bounce" />
                 <span>Assistant is typing...</span>
               </div>
             )}
@@ -368,13 +367,13 @@ Open Validation results to review each highlighted field. Confirm the source inv
             <div className="flex flex-wrap gap-2">
               <button
                 onClick={() => handleSendMessage('How do I fix missing fields?')}
-                className="text-[11px] font-semibold text-gray-700 bg-white border border-gray-300 hover:border-ups-gold hover:bg-amber-50/50 px-2.5 py-1 rounded-lg transition-colors"
+                className="text-[11px] font-semibold text-gray-700 bg-white border border-gray-300 hover:border-cb-gold hover:bg-amber-50/50 px-2.5 py-1 rounded-lg transition-colors"
               >
                 How do I fix missing fields?
               </button>
               <button
                 onClick={() => handleSendMessage('Which files can I upload?')}
-                className="text-[11px] font-semibold text-gray-700 bg-white border border-gray-300 hover:border-ups-gold hover:bg-amber-50/50 px-2.5 py-1 rounded-lg transition-colors"
+                className="text-[11px] font-semibold text-gray-700 bg-white border border-gray-300 hover:border-cb-gold hover:bg-amber-50/50 px-2.5 py-1 rounded-lg transition-colors"
               >
                 Which files can I upload?
               </button>
@@ -395,12 +394,12 @@ Open Validation results to review each highlighted field. Confirm the source inv
                 value={inputQuestion}
                 onChange={(e) => setInputQuestion(e.target.value)}
                 placeholder="Type your question..."
-                className="flex-1 px-3.5 py-2.5 rounded-xl border border-gray-300 text-xs focus:border-ups-gold outline-none placeholder:text-gray-400"
+                className="flex-1 px-3.5 py-2.5 rounded-xl border border-gray-300 text-xs focus:border-cb-gold outline-none placeholder:text-gray-400"
               />
               <button
                 type="submit"
                 disabled={!inputQuestion.trim()}
-                className="inline-flex items-center gap-1 px-4 py-2.5 rounded-xl bg-ups-gold hover:bg-ups-gold-hover text-ups-brown font-extrabold text-xs shadow-sm transition-all disabled:opacity-50"
+                className="inline-flex items-center gap-1 px-4 py-2.5 rounded-xl bg-cb-gold hover:bg-cb-gold-hover text-cb-brown font-extrabold text-xs shadow-sm transition-all disabled:opacity-50"
               >
                 <span>Send</span>
                 <Send className="w-3.5 h-3.5" />
@@ -417,7 +416,7 @@ Open Validation results to review each highlighted field. Confirm the source inv
       {/* Footer Disclaimer */}
       <div className="pt-2 flex flex-col sm:flex-row items-center justify-between text-[11px] text-gray-400 border-t border-gray-200 gap-2">
         <span>AI guidance supports review and does not confirm regulatory compliance.</span>
-        <span>UPS CrossBorder Ready</span>
+        <span>CrossBorder Ready</span>
       </div>
     </div>
   );

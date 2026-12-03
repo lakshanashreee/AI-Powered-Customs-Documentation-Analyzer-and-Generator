@@ -1,4 +1,4 @@
-import React from 'react';
+﻿import React from 'react';
 import { TrendingUp, ShieldCheck, Zap, FileCheck2 } from 'lucide-react';
 
 export const ReportsDashboardView: React.FC = () => {
@@ -30,7 +30,7 @@ export const ReportsDashboardView: React.FC = () => {
         <div className="bg-white p-5 rounded-2xl border border-gray-200 shadow-card">
           <div className="flex items-center justify-between text-gray-500 text-xs font-semibold">
             <span>PaddleOCR Confidence</span>
-            <Zap className="w-4 h-4 text-ups-gold-dark" />
+            <Zap className="w-4 h-4 text-cb-gold-dark" />
           </div>
           <span className="text-3xl font-extrabold text-gray-950 mt-2 block">98.4%</span>
           <span className="text-[11px] text-gray-400 block mt-1">Avg text extraction accuracy</span>

@@ -1,8 +1,8 @@
 {
   "version": 2,
-  "dgSpecHash": "e2LrMe9fET4=",
+  "dgSpecHash": "2z0mjQhK7qk=",
   "success": true,
-  "projectFilePath": "d:\\AI-Powered-Customs-Documentation-Analyzer-and-Generator\\backend\\CrossBorderReady.Api\\CrossBorderReady.Api.csproj",
+  "projectFilePath": "D:\\AI-Powered-Customs-Documentation-Analyzer-and-Generator\\backend\\CrossBorderReady.Api\\CrossBorderReady.Api.csproj",
   "expectedPackageFiles": [
     "C:\\Users\\Lakshana\\.nuget\\packages\\microsoft.data.sqlite\\11.0.0\\microsoft.data.sqlite.11.0.0.nupkg.sha512",
     "C:\\Users\\Lakshana\\.nuget\\packages\\microsoft.data.sqlite.core\\11.0.0\\microsoft.data.sqlite.core.11.0.0.nupkg.sha512",

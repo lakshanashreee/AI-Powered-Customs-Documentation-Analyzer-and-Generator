@@ -58,6 +58,18 @@ public record ExtractedCustomsFieldDto(
     bool IsCustomsCritical
 );
 
+public record ExtractedLineItemDto(
+    int ProductIndex,
+    string Description,
+    decimal Quantity,
+    string? QuantityText,
+    string? Rate,
+    decimal UnitPrice,
+    decimal TotalPrice,
+    string Currency,
+    string? HsCode = null
+);
+
 public record ExtractedInvoiceDataDto(
     string InvoiceNumber,
     string InvoiceDate,
@@ -75,7 +87,10 @@ public record ExtractedInvoiceDataDto(
     List<BoundingBoxDto> BoundingBoxes,
     Dictionary<string, string>? AllFields = null,
     List<ExtractedCustomsFieldDto>? StructuredFields = null,
-    List<Dictionary<string, string>>? TabularRows = null
+    List<Dictionary<string, string>>? TabularRows = null,
+    List<ExtractedLineItemDto>? Items = null,
+    string? OriginCountry = null,
+    string? DestinationCountry = null
 );
 
 public record PaddleOcrExtractionResponse(
@@ -137,6 +152,26 @@ public record AuditRecordDto(
     string? Note = null
 );
 
+public record SubmitClearanceRequest(
+    string? InvoiceName = null,
+    string? OriginCountry = null,
+    string? DestinationCountry = null,
+    bool OriginManual = false,
+    bool DestinationManual = false,
+    string? GeneratedDateTime = null,
+    int? ReadinessScore = null,
+    int? CriticalIssues = null,
+    int? Warnings = null,
+    int? PassedChecks = null,
+    List<ValidationIssueDto>? Issues = null,
+    List<AuditRecordDto>? Audit = null,
+    string? ExceptionReason = null,
+    List<string>? AiNotes = null,
+    string? Seller = null,
+    string? Buyer = null,
+    string? LineItems = null
+);
+
 public record CustomsSubmissionResponse(
     bool Success,
     string SubmissionReference,
@@ -144,5 +179,6 @@ public record CustomsSubmissionResponse(
     DateTime SubmittedAt,
     string Status,
     string ManifestUrl,
-    int FinalReadinessScore
+    int FinalReadinessScore,
+    ReportItemDto? Report = null
 );

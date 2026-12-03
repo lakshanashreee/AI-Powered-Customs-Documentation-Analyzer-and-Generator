@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+﻿import React, { useState, useEffect } from 'react';
 import { X, Sparkles, AlertCircle } from 'lucide-react';
 import { ValidationIssue } from '../../types';
 
@@ -36,9 +36,9 @@ export const ManualEditModal: React.FC<ManualEditModalProps> = ({
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm animate-in fade-in">
       <div className="bg-white rounded-2xl shadow-2xl max-w-lg w-full border border-gray-200 overflow-hidden">
         {/* Modal Header */}
-        <div className="bg-ups-brown text-white px-6 py-4 flex items-center justify-between">
+        <div className="bg-cb-brown text-white px-6 py-4 flex items-center justify-between">
           <div className="flex items-center space-x-2">
-            <Sparkles className="w-5 h-5 text-ups-gold" />
+            <Sparkles className="w-5 h-5 text-cb-gold" />
             <h3 className="font-bold text-lg">Manual Field Correction</h3>
           </div>
           <button
@@ -78,11 +78,11 @@ export const ManualEditModal: React.FC<ManualEditModalProps> = ({
               value={value}
               onChange={(e) => setValue(e.target.value)}
               placeholder={`Enter verified ${issue.displayName.toLowerCase()}...`}
-              className="w-full px-4 py-2.5 rounded-xl border border-gray-300 focus:border-ups-gold focus:ring-2 focus:ring-ups-gold/30 outline-none text-sm transition-all"
+              className="w-full px-4 py-2.5 rounded-xl border border-gray-300 focus:border-cb-gold focus:ring-2 focus:ring-cb-gold/30 outline-none text-sm transition-all"
               autoFocus
             />
             <p className="text-xs text-gray-500 mt-1 flex items-center gap-1">
-              <AlertCircle className="w-3.5 h-3.5 text-ups-gold-dark" />
+              <AlertCircle className="w-3.5 h-3.5 text-cb-gold-dark" />
               This value will be updated in shipment records and customs manifest.
             </p>
           </div>
@@ -101,7 +101,7 @@ export const ManualEditModal: React.FC<ManualEditModalProps> = ({
                     if (match) setValue(match[0]);
                     else setValue(issue.suggestedCorrection);
                   }}
-                  className="text-xs font-bold text-ups-brown underline hover:text-black ml-2"
+                  className="text-xs font-bold text-cb-brown underline hover:text-black ml-2"
                 >
                   Use suggestion
                 </button>
@@ -120,7 +120,7 @@ export const ManualEditModal: React.FC<ManualEditModalProps> = ({
             </button>
             <button
               type="submit"
-              className="px-5 py-2 rounded-xl text-sm font-bold bg-ups-gold hover:bg-ups-gold-hover text-ups-brown shadow-sm transition-colors"
+              className="px-5 py-2 rounded-xl text-sm font-bold bg-cb-gold hover:bg-cb-gold-hover text-cb-brown shadow-sm transition-colors"
             >
               Apply Correction
             </button>

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+﻿import React, { useState } from 'react';
 import {
   CheckCircle2,
   AlertTriangle,
@@ -18,6 +18,7 @@ import { useShipment } from '../../context/ShipmentContext';
 import { Badge } from '../common/Badge';
 import { SubmissionModal } from '../common/SubmissionModal';
 import { jsPDF } from 'jspdf';
+import { formatMoney } from '../../utils/currency';
 
 export const Step4ReportSubmit: React.FC = () => {
   const {
@@ -36,7 +37,10 @@ export const Step4ReportSubmit: React.FC = () => {
     warningsCount,
     checksPassedCount,
     issues,
-    lastExtractedFields
+    lastExtractedFields,
+    isOriginManual,
+    isDestinationManual,
+    aiNotes
   } = useShipment();
 
   const [isSubmissionModalOpen, setIsSubmissionModalOpen] = useState(false);
@@ -83,20 +87,26 @@ export const Step4ReportSubmit: React.FC = () => {
       doc.setFont('helvetica');
 
       // Header Banner
-      doc.setFillColor(53, 28, 21); // UPS brown
+      doc.setFillColor(53, 28, 21); // Dark brown header
       doc.rect(0, 0, 210, 25, 'F');
-      doc.setTextColor(255, 181, 0); // UPS gold
+      doc.setTextColor(255, 181, 0); // Gold accent
       doc.setFontSize(16);
-      doc.text('UPS CrossBorder Ready - Customs Correction Report', 14, 16);
+      doc.text('CrossBorder Ready - Customs Correction Report', 14, 16);
 
       // Shipment details
       doc.setTextColor(40, 40, 40);
       doc.setFontSize(11);
       doc.text(`Shipment Reference: #${shipmentDetails.shipmentNumber}`, 14, 35);
-      doc.text(`Date of Audit: ${new Date().toLocaleDateString()}`, 14, 42);
-      doc.text(`Route: ${shipmentDetails.originCountry} to ${shipmentDetails.destinationCountry}`, 14, 49);
-      const eligibilityStatus = criticalCount === 0 ? 'Eligible for Electronic Customs Entry' : 'Statutory Review Required';
-      doc.text(`Readiness Score: ${readinessScore} / 100 (${eligibilityStatus})`, 14, 56);
+      doc.text(`Date & Time of Audit: ${new Date().toLocaleString()}`, 14, 42);
+      const origTxt = shipmentDetails.originCountry
+        ? `${shipmentDetails.originCountry}${isOriginManual ? ' (Manual)' : ''}`
+        : 'Not specified';
+      const destTxt = shipmentDetails.destinationCountry
+        ? `${shipmentDetails.destinationCountry}${isDestinationManual ? ' (Manual)' : ''}`
+        : 'Not specified';
+      doc.text(`Route: ${origTxt} to ${destTxt}`, 14, 49);
+      const eligibilityStatus = criticalCount === 0 ? (warningsCount > 0 ? 'Ready (Warnings Logged)' : 'Ready') : 'Review Required';
+      doc.text(`Readiness Score: ${readinessScore} / 100 (${eligibilityStatus}) | Warnings: ${warningsCount} | Total: ${formatMoney(shipmentDetails.declaredValue, shipmentDetails.currency)}`, 14, 56);
 
       // Section
       doc.setDrawColor(200, 200, 200);
@@ -134,7 +144,7 @@ export const Step4ReportSubmit: React.FC = () => {
       // Footer
       doc.setFontSize(8);
       doc.setTextColor(150, 150, 150);
-      doc.text('Certified by UPS CrossBorder Ready AI Customs Documentation Analyzer Engine.', 14, 280);
+      doc.text('Certified by CrossBorder Ready AI Customs Documentation Analyzer Engine.', 14, 280);
 
       doc.save(`Correction_Report_Shipment_${shipmentDetails.shipmentNumber}.pdf`);
       setDownloadToast('PDF document generated and downloaded');
@@ -145,7 +155,7 @@ export const Step4ReportSubmit: React.FC = () => {
     }
   };
 
-  const isReadyToSubmit = (criticalCount === 0 && warningsCount === 0) || isNoteSaved || exceptionReason.trim().length > 0;
+  const isReadyToSubmit = criticalCount === 0;
 
   const handleSubmit = async () => {
     if (!isReadyToSubmit || criticalCount > 0) return;
@@ -211,7 +221,7 @@ export const Step4ReportSubmit: React.FC = () => {
           <div className="bg-white rounded-3xl p-5 border border-gray-200 shadow-card space-y-3">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <FileText className="w-4 h-4 text-ups-gold-dark" />
+                <FileText className="w-4 h-4 text-cb-gold-dark" />
                 <h3 className="text-sm font-bold text-gray-900">
                   1. Extracted Document Attributes (PaddleOCR)
                 </h3>
@@ -222,7 +232,7 @@ export const Step4ReportSubmit: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setShowExtractedData(!showExtractedData)}
-                className="text-xs font-semibold text-ups-brown hover:text-ups-gold-dark transition-colors"
+                className="text-xs font-semibold text-cb-brown hover:text-cb-gold-dark transition-colors"
               >
                 {showExtractedData ? 'Hide Details' : 'View Extracted Attributes'}
               </button>
@@ -241,7 +251,7 @@ export const Step4ReportSubmit: React.FC = () => {
                     </div>
                   )) || (
                     <div className="col-span-3 text-xs text-gray-500 py-2">
-                      Extracted fields: Invoice #{shipmentDetails.invoiceNumber || shipmentDetails.shipmentNumber}, Cargo: {shipmentDetails.productDescription}, Value: ${shipmentDetails.declaredValue} {shipmentDetails.currency}, Weight: {shipmentDetails.totalWeight} kg.
+                      Extracted fields: Invoice #{shipmentDetails.invoiceNumber || shipmentDetails.shipmentNumber}, Products: {shipmentDetails.productDescription || 'None'}, Total: {formatMoney(shipmentDetails.declaredValue, shipmentDetails.currency)}.
                     </div>
                   )}
                 </div>
@@ -392,7 +402,7 @@ export const Step4ReportSubmit: React.FC = () => {
           {/* AI explanations & compliance notes Box */}
           <div className="bg-white rounded-3xl p-6 border border-gray-200 shadow-card space-y-3">
             <div className="flex items-center gap-2">
-              <Sparkles className="w-4 h-4 text-ups-gold-dark" />
+              <Sparkles className="w-4 h-4 text-cb-gold-dark" />
               <h3 className="text-sm font-bold text-gray-900">
                 AI explanations & compliance notes
               </h3>
@@ -400,14 +410,24 @@ export const Step4ReportSubmit: React.FC = () => {
 
             <div className="text-xs text-gray-700 space-y-2.5 leading-relaxed bg-gray-50/70 p-4 rounded-2xl border border-gray-200">
               <p>
-                Declared cargo transaction value of ${shipmentDetails.declaredValue.toLocaleString()} {shipmentDetails.currency} verified against extracted commercial invoice line items. Quantity of {shipmentDetails.quantity} units aligned with electronic cargo manifest.
+                Extracted value of <strong>{formatMoney(shipmentDetails.declaredValue, shipmentDetails.currency)}</strong> verified from the uploaded document.
+                {lastExtractedFields?.items && lastExtractedFields.items.length > 0 && (
+                  <> Individual items ({lastExtractedFields.items.length}): {lastExtractedFields.items.map((p: any, idx: number) => `Product ${p.productIndex ?? idx + 1}: ${p.description} (${formatMoney(p.totalPrice, p.currency || shipmentDetails.currency)})`).join('; ')}.</>
+                )}
               </p>
               <p>
-                Tariff classification for "{shipmentDetails.productDescription}" verified under World Customs Organization (WCO) statutory schedules. Bilateral trade corridor {shipmentDetails.originCountry} to {shipmentDetails.destinationCountry} screened against OFAC, BIS, and UN sanction registers.
+                Locations: Source = <strong>{shipmentDetails.originCountry || 'Not specified in document'}{isOriginManual ? ' (Manual)' : ''}</strong> · Destination = <strong>{shipmentDetails.destinationCountry || 'Not specified in document'}{isDestinationManual ? ' (Manual)' : ''}</strong>.
               </p>
+              {aiNotes.length > 0 && (
+                <ul className="list-disc pl-5 space-y-1 text-gray-700">
+                  {aiNotes.map((n, i) => (
+                    <li key={i}>{n}</li>
+                  ))}
+                </ul>
+              )}
               {exceptionReason && (
                 <p className="text-emerald-800 font-semibold bg-emerald-50 p-2.5 rounded-xl border border-emerald-200">
-                  Documented Exception Justification: "{exceptionReason}"
+                  Documented Note: "{exceptionReason}"
                 </p>
               )}
             </div>
@@ -420,15 +440,9 @@ export const Step4ReportSubmit: React.FC = () => {
           <div className="bg-white rounded-3xl p-6 border border-gray-200 shadow-card space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-gray-100">
               <h3 className="text-sm font-bold text-gray-900">Before you submit</h3>
-              {isNoteSaved ? (
-                <span className="text-[11px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
-                  ✓ Ready
-                </span>
-              ) : (
-                <span className="text-[11px] font-bold text-amber-800 bg-amber-100 px-2 py-0.5 rounded-full border border-amber-200">
-                  • 1 note required
-                </span>
-              )}
+              <span className="text-[11px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
+                ✓ Ready
+              </span>
             </div>
 
             {/* Verification Checklist */}
@@ -467,13 +481,13 @@ export const Step4ReportSubmit: React.FC = () => {
             <form onSubmit={handleSaveNote} className="space-y-3 pt-2 border-t border-gray-100">
               <div className="flex items-center justify-between">
                 <label className="block text-xs font-bold text-gray-800">
-                  Reason for ignoring weight mismatch <span className="text-red-500">*</span>
+                  Additional Note / Justification <span className="text-gray-400 font-normal">(Optional)</span>
                 </label>
                 {!exceptionReason && (
                   <button
                     type="button"
                     onClick={handlePreFillSuggestedReason}
-                    className="text-[10px] text-ups-brown underline hover:text-black font-semibold"
+                    className="text-[10px] text-cb-brown underline hover:text-black font-semibold"
                   >
                     Suggest note
                   </button>
@@ -485,14 +499,14 @@ export const Step4ReportSubmit: React.FC = () => {
                 onChange={(e) => setExceptionReason(e.target.value)}
                 rows={3}
                 placeholder="Explain why 96 kg is retained when the invoice shows 118 kg..."
-                className="w-full p-3 rounded-xl border border-gray-300 focus:border-ups-gold focus:ring-2 focus:ring-ups-gold/20 outline-none text-xs text-gray-800 transition-all placeholder:text-gray-400"
+                className="w-full p-3 rounded-xl border border-gray-300 focus:border-cb-gold focus:ring-2 focus:ring-cb-gold/20 outline-none text-xs text-gray-800 transition-all placeholder:text-gray-400"
               />
 
-              {!isNoteSaved && (
+              {warningsCount > 0 && (
                 <div className="flex items-start gap-1.5 text-[11px] text-amber-800 bg-amber-50 p-2.5 rounded-xl border border-amber-200">
                   <ShieldAlert className="w-3.5 h-3.5 flex-shrink-0 mt-0.5 text-amber-700" />
                   <span>
-                    Required before submission. The weight discrepancy remains open until reviewed.
+                    {warningsCount} optional notice(s) remain open and will be documented in your submitted report. Adding a note is optional.
                   </span>
                 </div>
               )}
@@ -557,13 +571,13 @@ export const Step4ReportSubmit: React.FC = () => {
               disabled={isSubmitting || !isReadyToSubmit || criticalCount > 0}
               className={`w-full py-3.5 px-4 rounded-2xl font-extrabold text-sm shadow-md transition-all flex items-center justify-center gap-2 ${
                 isReadyToSubmit && criticalCount === 0 && !isSubmitting
-                  ? 'bg-ups-gold hover:bg-ups-gold-hover text-ups-brown active:scale-95 cursor-pointer'
+                  ? 'bg-cb-gold hover:bg-cb-gold-hover text-cb-brown active:scale-95 cursor-pointer'
                   : 'bg-gray-200 text-gray-400 cursor-not-allowed shadow-none'
               }`}
             >
               {isSubmitting ? (
                 <>
-                  <Loader2 className="w-4 h-4 animate-spin text-ups-brown" />
+                  <Loader2 className="w-4 h-4 animate-spin text-cb-brown" />
                   <span>Submitting to Customs Brokerage...</span>
                 </>
               ) : isReadyToSubmit && criticalCount === 0 ? (
@@ -582,10 +596,10 @@ export const Step4ReportSubmit: React.FC = () => {
 
             <p className="text-[11px] text-gray-500 text-center">
               {criticalCount > 0
-                ? 'Critical blocking issues remain. Resolve in Step 3 before submission.'
-                : isReadyToSubmit
-                ? 'All customs requirements verified. Click to transmit electronic clearance entry.'
-                : 'Document the warning exception note to enable submission.'}
+                ? 'Mandatory critical issues remain. Resolve in Step 3 before submission.'
+                : warningsCount > 0
+                ? `All mandatory checks cleared (${warningsCount} optional warning(s) will be logged in the report).`
+                : 'All customs requirements verified. Click to generate report and submit.'}
             </p>
           </div>
         </div>
@@ -603,16 +617,16 @@ export const Step4ReportSubmit: React.FC = () => {
         </button>
 
         <div className="text-xs font-medium text-gray-500">
-          {isNoteSaved
-            ? 'Ready to submit · Clearance verification complete'
-            : 'Submission pending · Exception note required'}
+          {criticalCount === 0
+            ? (warningsCount > 0 ? `Ready to submit · ${warningsCount} optional warning(s) noted` : 'Ready to submit · Clearance verification complete')
+            : 'Resolve mandatory critical errors to submit'}
         </div>
       </div>
 
       {/* Footer Legal Disclaimer */}
       <div className="pt-2 flex flex-col sm:flex-row items-center justify-between text-[11px] text-gray-400 border-t border-gray-100 gap-2">
         <span>Readiness is an AI review indicator, not a guarantee of customs clearance or regulatory compliance.</span>
-        <span>UPS CrossBorder Ready</span>
+        <span>CrossBorder Ready</span>
       </div>
 
       {/* Submission Success Modal */}

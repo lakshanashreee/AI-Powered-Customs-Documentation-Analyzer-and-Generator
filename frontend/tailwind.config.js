@@ -7,7 +7,7 @@ export default {
   theme: {
     extend: {
       colors: {
-        ups: {
+        cb: {
           brown: {
             DEFAULT: '#351C15',
             dark: '#24120B',

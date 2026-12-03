@@ -104,6 +104,18 @@ export interface ExtractedCustomsField {
 /**
  * Contracts for PaddleOCR and Qwen LLM Integration
  */
+export interface ExtractedLineItem {
+  productIndex?: number;
+  description: string;
+  quantity: number;
+  quantityText?: string;
+  rate?: string;
+  unitPrice: number;
+  totalPrice: number;
+  currency?: string;
+  hsCode?: string;
+}
+
 export interface PaddleOcrResult {
   fileName: string;
   extractedFields: {
@@ -113,13 +125,7 @@ export interface PaddleOcrResult {
     sellerAddress: string;
     buyerName: string;
     buyerAddress: string;
-    items: Array<{
-      description: string;
-      quantity: number;
-      unitPrice: number;
-      totalPrice: number;
-      hsCode?: string;
-    }>;
+    items: ExtractedLineItem[];
     subtotal: number;
     tax?: number;
     totalAmount: number;
@@ -128,6 +134,8 @@ export interface PaddleOcrResult {
     totalQuantity?: number;
     lineItemDescription?: string;
     hsCode?: string;
+    originCountry?: string;
+    destinationCountry?: string;
     allFields?: Record<string, string>;
     structuredFields?: ExtractedCustomsField[];
     tabularRows?: Array<Record<string, string>>;

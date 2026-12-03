@@ -1,4 +1,4 @@
-import React from 'react';
+﻿import React from 'react';
 import { Check } from 'lucide-react';
 import { useShipment } from '../../context/ShipmentContext';
 
@@ -35,7 +35,7 @@ export const Stepper: React.FC = () => {
   ];
 
   return (
-    <div className="w-full bg-white border-b border-ups-border-light shadow-sm py-4 px-4 sm:px-8">
+    <div className="w-full bg-white border-b border-cb-border-light shadow-sm py-4 px-4 sm:px-8">
       <div className="max-w-4xl mx-auto">
         <nav aria-label="Progress">
           <ol className="flex items-center justify-between relative">
@@ -67,7 +67,7 @@ export const Stepper: React.FC = () => {
                       isCompleted
                         ? 'bg-gray-900 text-white shadow-sm ring-2 ring-gray-900 ring-offset-2'
                         : isCurrent
-                        ? 'bg-ups-gold text-gray-950 ring-2 ring-ups-gold ring-offset-2 font-extrabold shadow'
+                        ? 'bg-cb-gold text-gray-950 ring-2 ring-cb-gold ring-offset-2 font-extrabold shadow'
                         : 'bg-white border-2 border-gray-300 text-gray-400 group-hover:border-gray-400'
                     }`}
                   >

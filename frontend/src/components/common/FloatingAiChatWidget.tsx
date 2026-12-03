@@ -23,7 +23,12 @@ export const FloatingAiChatWidget: React.FC = () => {
     criticalCount,
     warningsCount,
     readinessScore,
-    currentStep
+    currentStep,
+    lastExtractedFields,
+    documents,
+    reports,
+    auditRecords,
+    customInvoiceName
   } = useShipment();
 
   const [isOpen, setIsOpen] = useState(false);
@@ -31,7 +36,7 @@ export const FloatingAiChatWidget: React.FC = () => {
     {
       id: 'welcome',
       sender: 'assistant',
-      text: 'Hello! I am your UPS CrossBorder AI Customs Assistant. Ask me anything about HS classification, customs clearance rules, or flagged invoice discrepancies.',
+      text: 'Hello! I am your CrossBorder AI Customs Assistant. Ask me anything about HS classification, customs clearance rules, or flagged invoice discrepancies.',
       timestamp: 'Just now'
     }
   ]);
@@ -49,14 +54,58 @@ export const FloatingAiChatWidget: React.FC = () => {
     }
   }, [messages, isOpen]);
 
-  // Construct active shipment context to pass to the backend
+  // Construct complete real-time shipment + OCR extracted fields + live reports context
   const buildCurrentContext = () => {
+    const fixedIssues = issues
+      .filter((i) => i.status === 'corrected' || i.status === 'updated' || i.status === 'added')
+      .map((i) => `${i.displayName}: '${i.enteredValue}' (${i.status})`)
+      .join('; ');
+
+    const ignoredIssues = issues
+      .filter((i) => i.status === 'ignored')
+      .map((i) => i.displayName)
+      .join('; ');
+
     const openIssues = issues
-      .filter((i) => i.status === 'open')
+      .filter((i) => i.status === 'open' && i.severity !== 'passed')
       .map((i) => `${i.displayName} (${i.severity}): ${i.description}`)
       .join('; ');
 
-    return `Active Step: ${currentStep}. Shipment #${shipmentDetails.shipmentNumber}. Cargo: "${shipmentDetails.productDescription}". Declared Value: $${shipmentDetails.declaredValue} ${shipmentDetails.currency}. Weight: ${shipmentDetails.totalWeight} kg. Corridor: ${shipmentDetails.originCountry} -> ${shipmentDetails.destinationCountry}. Readiness Score: ${readinessScore}/100. Open Discrepancies: ${openIssues || 'None'}.`;
+    const extractedEntries = lastExtractedFields?.allFields
+      ? Object.entries(lastExtractedFields.allFields)
+        .slice(0, 25)
+        .map(([k, v]) => `${k}=${v}`)
+        .join(', ')
+      : 'None uploaded yet';
+
+    const docNames = documents.map((d) => d.fileName).join(', ') || 'None';
+    const reportsSummary = reports.length > 0
+      ? reports.slice(0, 10).map((r) => `${r.reportId} (${r.invoiceName}, ${r.generatedDateTime}, ${r.status}, ${r.readinessScore}/100, Warn=${r.warnings})`).join(' | ')
+      : 'None saved yet';
+
+    return [
+      `Active Step: ${currentStep}`,
+      `Shipment #${shipmentDetails.shipmentNumber}`,
+      `Stored Invoice Name: ${customInvoiceName || documents[0]?.fileName || 'None'}`,
+      `Invoice Number: ${shipmentDetails.invoiceNumber || 'Not listed'}`,
+      `Seller / Exporter: ${shipmentDetails.seller || 'Not listed in document'}`,
+      `Buyer / Consignee: ${shipmentDetails.buyer || 'Not listed in document'}`,
+      `Cargo: "${shipmentDetails.productDescription || 'Not listed'}"`,
+      `Quantity: ${shipmentDetails.quantity || 0}`,
+      `Declared Value: ${shipmentDetails.declaredValue || 0} ${shipmentDetails.currency || 'Unspecified'}`,
+      `Weight: ${shipmentDetails.totalWeight || 0} kg`,
+      `HS Code: ${lastExtractedFields?.hsCode || 'Not listed'}`,
+      `Corridor: ${shipmentDetails.originCountry || 'Unspecified'} -> ${shipmentDetails.destinationCountry || 'Unspecified'}`,
+      `Products: ${lastExtractedFields?.items?.map((p: any, i: number) => `Product ${p.productIndex ?? i + 1}: ${p.description} (${p.totalPrice} ${p.currency || shipmentDetails.currency || ''})`).join('; ') || 'None'}`,
+      `Readiness Score: ${readinessScore}/100 (Critical=${criticalCount}, OpenWarnings=${warningsCount})`,
+      `Fixed in Active Session: ${fixedIssues || 'None'}`,
+      `Ignored in Active Session: ${ignoredIssues || 'None'}`,
+      `Open Discrepancies: ${openIssues || 'None'}`,
+      `Audit Trail Records: ${auditRecords.map((a) => `${a.field} [${a.status}] -> ${a.corrected}`).join('; ') || 'None'}`,
+      `Uploaded Documents: ${docNames}`,
+      `Extracted OCR Fields: ${extractedEntries}`,
+      `Live Reports List (${reports.length}): ${reportsSummary}`
+    ].join('; ');
   };
 
   const handleSendMessage = async (textOverride?: string) => {
@@ -76,11 +125,15 @@ export const FloatingAiChatWidget: React.FC = () => {
 
     try {
       const context = buildCurrentContext();
-      const res = await ApiService.askAiAssistant(text, context);
+      const history = messages
+        .filter((m) => m.id !== 'welcome')
+        .slice(-6)
+        .map((m) => ({ sender: m.sender, content: m.text }));
+      const res = await ApiService.askAiAssistant(text, context, history, 'copilot');
       const assistantMsg: ChatMessage = {
         id: `asst-${Date.now()}`,
         sender: 'assistant',
-        text: res.response || 'I have analyzed your documentation query against international customs regulations.',
+        text: res.response || 'No response generated by AI service.',
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
       };
       setMessages((prev) => [...prev, assistantMsg]);
@@ -116,9 +169,9 @@ export const FloatingAiChatWidget: React.FC = () => {
   };
 
   const quickPrompts = [
-    'Why is my invoice flagged?',
+    'List all saved report names',
+    'What issues were fixed in the recent report?',
     'What HS code should I use?',
-    'How do 1-click fixes work?',
     'Is my shipment ready for customs?'
   ];
 
@@ -128,15 +181,15 @@ export const FloatingAiChatWidget: React.FC = () => {
       {!isOpen && (
         <button
           onClick={() => setIsOpen(true)}
-          className="group flex items-center gap-2.5 px-4 py-3 rounded-full bg-ups-brown text-white shadow-2xl hover:bg-ups-brown-dark transition-all duration-300 hover:scale-105 border-2 border-ups-gold"
+          className="group flex items-center gap-2.5 px-4 py-3 rounded-full bg-cb-brown text-white shadow-2xl hover:bg-cb-brown-dark transition-all duration-300 hover:scale-105 border-2 border-cb-gold"
           aria-label="Open AI Customs Copilot"
         >
           <div className="relative">
-            <Bot className="w-5 h-5 text-ups-gold animate-pulse" />
-            <span className="absolute -top-1 -right-1 w-2.5 h-2.5 bg-emerald-400 rounded-full border-2 border-ups-brown" />
+            <Bot className="w-5 h-5 text-cb-gold animate-pulse" />
+            <span className="absolute -top-1 -right-1 w-2.5 h-2.5 bg-emerald-400 rounded-full border-2 border-cb-brown" />
           </div>
           <span className="text-xs font-bold tracking-wide">AI Customs Copilot</span>
-          <span className="px-1.5 py-0.5 rounded-full text-[10px] font-extrabold bg-ups-gold text-ups-brown">
+          <span className="px-1.5 py-0.5 rounded-full text-[10px] font-extrabold bg-cb-gold text-cb-brown">
             Qwen
           </span>
         </button>
@@ -146,10 +199,10 @@ export const FloatingAiChatWidget: React.FC = () => {
       {isOpen && (
         <div className="w-[380px] sm:w-[420px] h-[550px] max-h-[85vh] bg-white rounded-3xl shadow-2xl border border-gray-200 flex flex-col overflow-hidden animate-in fade-in slide-in-from-bottom-5 duration-200">
           {/* Header */}
-          <div className="px-5 py-4 bg-gradient-to-r from-ups-brown to-ups-brown-dark text-white flex items-center justify-between border-b border-ups-gold/30">
+          <div className="px-5 py-4 bg-gradient-to-r from-cb-brown to-cb-brown-dark text-white flex items-center justify-between border-b border-cb-gold/30">
             <div className="flex items-center gap-3">
-              <div className="w-9 h-9 rounded-2xl bg-amber-500/20 border border-ups-gold/40 flex items-center justify-center">
-                <Sparkles className="w-5 h-5 text-ups-gold" />
+              <div className="w-9 h-9 rounded-2xl bg-amber-500/20 border border-cb-gold/40 flex items-center justify-center">
+                <Sparkles className="w-5 h-5 text-cb-gold" />
               </div>
               <div>
                 <div className="flex items-center gap-2">
@@ -212,21 +265,19 @@ export const FloatingAiChatWidget: React.FC = () => {
               >
                 {m.sender === 'assistant' && (
                   <div className="w-7 h-7 rounded-full bg-amber-100 border border-amber-300 flex items-center justify-center text-amber-900 flex-shrink-0 mt-0.5">
-                    <Bot className="w-4 h-4 text-ups-brown" />
+                    <Bot className="w-4 h-4 text-cb-brown" />
                   </div>
                 )}
                 <div
-                  className={`max-w-[80%] rounded-2xl px-3.5 py-2.5 shadow-xs leading-relaxed ${
-                    m.sender === 'user'
-                      ? 'bg-ups-brown text-white rounded-br-xs'
-                      : 'bg-white text-gray-800 border border-gray-200/90 rounded-bl-xs'
-                  }`}
+                  className={`max-w-[80%] rounded-2xl px-3.5 py-2.5 shadow-xs leading-relaxed ${m.sender === 'user'
+                    ? 'bg-cb-brown text-white rounded-br-xs'
+                    : 'bg-white text-gray-800 border border-gray-200/90 rounded-bl-xs'
+                    }`}
                 >
                   <div className="whitespace-pre-wrap">{m.text}</div>
                   <div
-                    className={`text-[9px] mt-1 text-right ${
-                      m.sender === 'user' ? 'text-amber-200/70' : 'text-gray-400'
-                    }`}
+                    className={`text-[9px] mt-1 text-right ${m.sender === 'user' ? 'text-amber-200/70' : 'text-gray-400'
+                      }`}
                   >
                     {m.timestamp}
                   </div>
@@ -237,12 +288,12 @@ export const FloatingAiChatWidget: React.FC = () => {
             {isTyping && (
               <div className="flex gap-2.5 items-center text-xs text-gray-500">
                 <div className="w-7 h-7 rounded-full bg-amber-100 border border-amber-300 flex items-center justify-center flex-shrink-0">
-                  <Bot className="w-4 h-4 text-ups-brown" />
+                  <Bot className="w-4 h-4 text-cb-brown" />
                 </div>
                 <div className="bg-white border border-gray-200 rounded-2xl px-3.5 py-2 flex items-center gap-1.5">
-                  <span className="w-1.5 h-1.5 bg-ups-gold rounded-full animate-bounce [animation-delay:-0.3s]" />
-                  <span className="w-1.5 h-1.5 bg-ups-gold rounded-full animate-bounce [animation-delay:-0.15s]" />
-                  <span className="w-1.5 h-1.5 bg-ups-gold rounded-full animate-bounce" />
+                  <span className="w-1.5 h-1.5 bg-cb-gold rounded-full animate-bounce [animation-delay:-0.3s]" />
+                  <span className="w-1.5 h-1.5 bg-cb-gold rounded-full animate-bounce [animation-delay:-0.15s]" />
+                  <span className="w-1.5 h-1.5 bg-cb-gold rounded-full animate-bounce" />
                   <span className="text-[10px] text-gray-400 ml-1 font-medium">Qwen analyzing...</span>
                 </div>
               </div>
@@ -273,16 +324,16 @@ export const FloatingAiChatWidget: React.FC = () => {
                 onChange={(e) => setInputText(e.target.value)}
                 onKeyDown={handleKeyDown}
                 placeholder="Ask customs compliance question..."
-                className="flex-1 px-3.5 py-2 text-xs rounded-xl border border-gray-200 focus:border-ups-gold focus:ring-1 focus:ring-ups-gold outline-none"
+                className="flex-1 px-3.5 py-2 text-xs rounded-xl border border-gray-200 focus:border-cb-gold focus:ring-1 focus:ring-cb-gold outline-none"
               />
               <button
                 type="button"
                 onClick={() => handleSendMessage()}
                 disabled={!inputText.trim() || isTyping}
-                className="p-2 rounded-xl bg-ups-brown text-white hover:bg-ups-brown-dark disabled:opacity-40 transition-colors shadow-xs"
+                className="p-2 rounded-xl bg-cb-brown text-white hover:bg-cb-brown-dark disabled:opacity-40 transition-colors shadow-xs"
                 aria-label="Send message"
               >
-                <Send className="w-4 h-4 text-ups-gold" />
+                <Send className="w-4 h-4 text-cb-gold" />
               </button>
             </div>
           </div>

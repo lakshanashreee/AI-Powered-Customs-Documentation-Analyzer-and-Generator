@@ -39,7 +39,7 @@ public class AuthService : IAuthService
             if (isValid)
             {
                 var userDto = new AuthUserDto(id, email, fullName, role, jobTitle);
-                var token = $"ups_jwt_{Guid.NewGuid():N}_{DateTimeOffset.UtcNow.ToUnixTimeSeconds()}";
+                var token = $"cb_jwt_{Guid.NewGuid():N}_{DateTimeOffset.Now.ToUnixTimeSeconds()}";
                 _logger.LogInformation("Login successful for user {Email} ({FullName})", email, fullName);
 
                 return new AuthResponse(
