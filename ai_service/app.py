@@ -1530,54 +1530,257 @@ async def analyze_compliance(req: AnalyzeRequest):
     }
 
 
+def clean_chat_output(text: str) -> str:
+    """Strip markdown symbols (#, **, *, backticks, ---) and collapse duplicate blocks for clean plain-text chat UI."""
+    if not text:
+        return ""
+    text = text.replace("\\u2192", "->").replace("\\u20b9", "₹").replace("\\u20B9", "₹").replace("\\u0027", "'")
+    cleaned_lines: List[str] = []
+    seen_recent: set[str] = set()
+    for raw_ln in text.replace("\r\n", "\n").split("\n"):
+        s = raw_ln.strip()
+        if not s:
+            if cleaned_lines and cleaned_lines[-1] != "":
+                cleaned_lines.append("")
+            continue
+        if re.match(r"^[-*_]{3,}$", s) or re.match(r"^\|[\s|:-]+\|$", s):
+            continue
+        s = re.sub(r"^\s*#{1,6}\s*", "", s)
+        s = re.sub(r"\*\*([^*]+)\*\*", r"\1", s)
+        s = re.sub(r"__([^_]+)__", r"\1", s)
+        s = s.replace("`", "").replace("**", "")
+        s = re.sub(r"^\s*[*+•]\s+", "- ", s)
+        s = re.sub(r"\*([^*\n]+)\*", r"\1", s)
+        if "|" in s:
+            s = re.sub(r"\s*\|\s*", " - ", s).strip(" -")
+        norm = s.lower()
+        if len(norm) > 20 and norm in seen_recent:
+            continue
+        if len(norm) > 20:
+            seen_recent.add(norm)
+        cleaned_lines.append(s)
+    return "\n".join(cleaned_lines).strip()
+
+
+def build_scoped_context_for_llm(query: str, full_context: str) -> Tuple[Optional[str], Optional[str], str]:
+    """
+    Isolates exact live SQLite records (by normalized RPT-N, invoice name, or recent report).
+    Returns:
+      - direct_only_response: immediate plain-text response when exact list/greeting answers completely
+      - verified_report_facts: exact verified facts block to show verbatim + feed to Qwen for AI analysis
+      - scoped_context_for_llm: compact context passed into crossborder-qwen
+    """
+    q_low = query.strip().lower()
+
+    # 1. Instant greeting response
+    if re.match(r"^(hi+|hii+|hey+|hello+|good\s*(morning|afternoon|evening)|thanks?|thank\s*you|ok+|bye+|yo+|hola+)\b[!.?\s]*$", q_low):
+        active_inv = ""
+        m_inv = re.search(r"Stored Invoice Name:\s*([^;\n]+)", full_context)
+        if m_inv and m_inv.group(1).strip().lower() not in {"none", "not listed", ""}:
+            active_inv = f" You currently have {m_inv.group(1).strip()} loaded."
+        greeting = (
+            f"Hello! I am your CrossBorder AI Assistant.{active_inv}\n\n"
+            "You can ask me to analyze any uploaded invoice, inspect saved reports (for example RPT 5 or the recent report), "
+            "explain fixed issues or open warnings, recommend HS tariff codes, or answer customs questions."
+        )
+        return greeting, None, ""
+
+    m_json = re.search(r"\[REPORTS_JSON\]\s*\n(\[.*?\])(?=\n\n|\Z)", full_context, re.DOTALL)
+    reports_data: List[Dict[str, Any]] = []
+    if m_json:
+        try:
+            reports_data = json.loads(m_json.group(1))
+        except Exception:
+            reports_data = []
+
+    if not reports_data:
+        trimmed = re.sub(r"\[REPORTS_JSON\]\s*\n\[.*?\]\s*", "", full_context, flags=re.DOTALL)
+        return None, None, trimmed[:4200]
+
+    # Normalize "RPT 5" / "Report 5" / "RPT#5" -> "rpt-5"
+    q_norm = re.sub(r"\b(?:rpt|report)\s*[-#]?\s*(\d+)\b", r"rpt-\1", q_low)
+    explicit_rpts = set(re.findall(r"\brpt-\d+\b", q_norm))
+
+    asks_list_all = any(p in q_norm for p in ["list out all", "list all", "all report", "report names", "all the report", "saved reports", "how many reports"])
+    asks_recent = any(p in q_norm for p in ["recent", "latest", "last report", "newest", "last invoice"])
+
+    stop_toks = {
+        "what", "list", "show", "tell", "about", "everything", "report", "reports",
+        "invoice", "invoices", "recent", "latest", "last", "most", "saved", "names",
+        "name", "fixed", "issue", "issues", "warning", "warnings", "which", "remain",
+        "open", "all", "the", "this", "that", "from", "with", "and", "for", "are",
+        "how", "does", "can", "you", "any", "has", "was", "were", "their", "have",
+        "will", "give", "find", "check", "mention", "out", "get", "status", "there", "please",
+        "project", "analyze", "results", "result", "explain", "why", "fix"
+    }
+    q_tokens = [
+        t for t in re.split(r"[^a-z0-9-]+", q_norm)
+        if (re.match(r"^(rpt-\d+|\d{2,})$", t) or (len(t) >= 4 and t not in stop_toks)) and t != "rpt"
+    ]
+
+    matched_reports: List[Dict[str, Any]] = []
+    if explicit_rpts:
+        matched_reports = [r for r in reports_data if str(r.get("reportId", "")).lower() in explicit_rpts]
+    else:
+        for rpt in reports_data:
+            hay = " ".join([
+                str(rpt.get("reportId", "")),
+                str(rpt.get("shipmentId", "")),
+                str(rpt.get("invoiceName", "")),
+                str(rpt.get("seller", "")),
+                str(rpt.get("buyer", "")),
+                str(rpt.get("lineItems", "")),
+            ]).lower()
+            if q_tokens and any(re.search(rf"\b{re.escape(tok)}\b", hay) or (len(tok) >= 5 and tok in hay) for tok in q_tokens):
+                matched_reports.append(rpt)
+
+    # Pure report listing query without a specific report target -> return all saved reports completely
+    if asks_list_all and not matched_reports and not asks_recent:
+        list_lines = [f"Saved Reports in Database ({len(reports_data)} total, newest first):"]
+        for idx, rpt in enumerate(reports_data, start=1):
+            list_lines.append(
+                f"{idx}. {rpt.get('reportId')} - {rpt.get('invoiceName')} ({rpt.get('generatedDateTime')}) - "
+                f"Status: {rpt.get('status')}, Readiness Score: {rpt.get('readinessScore')}/100 "
+                f"(Critical: {rpt.get('criticalIssues', 0)}, Warnings: {rpt.get('warnings', 0)})"
+            )
+        return "\n".join(list_lines), None, ""
+
+    targets: List[Dict[str, Any]] = []
+    if matched_reports:
+        targets = matched_reports[:2]
+    elif asks_recent or any(w in q_norm for w in ["issue", "warning", "fixed", "status", "score", "report", "invoice"]):
+        targets = [reports_data[0]]
+
+    if not targets:
+        if explicit_rpts:
+            return f"No saved report matched {', '.join(sorted(explicit_rpts))}. Currently saved reports: {', '.join(r.get('reportId','') for r in reports_data)}.", None, ""
+        trimmed = re.sub(r"\[REPORTS_JSON\]\s*\n\[.*?\]\s*", "", full_context, flags=re.DOTALL)
+        return None, None, trimmed[:4200]
+
+    def format_verified_facts(rpt: Dict[str, Any]) -> str:
+        rid = rpt.get("reportId", "")
+        inv = rpt.get("invoiceName", "")
+        ship = rpt.get("shipmentId", "")
+        dt = rpt.get("generatedDateTime", "")
+        st = rpt.get("status", "")
+        sc = rpt.get("readinessScore", 0)
+        crit = rpt.get("criticalIssues", 0)
+        warn = rpt.get("warnings", 0)
+        passed = rpt.get("passedChecks", 0)
+        route = rpt.get("route", "Unspecified")
+        seller = rpt.get("seller", "Not specified")
+        buyer = rpt.get("buyer", "Not specified")
+        items = rpt.get("lineItems", "Not specified")
+        fixed = rpt.get("fixedIssues") or []
+        open_iss = rpt.get("openIssues") or []
+        ignored = rpt.get("ignoredIssues") or []
+
+        lines = [
+            f"Report {rid}: {inv} (Shipment {ship})",
+            f"Generated: {dt} | Route: {route}",
+            f"Status: {st} | Readiness Score: {sc}/100 (Critical: {crit}, Warnings: {warn}, Passed Checks: {passed})",
+            f"Seller: {seller} | Buyer: {buyer}",
+            f"Line Items: {items}",
+        ]
+        if fixed:
+            lines.append("Fixed / Corrected Issues:")
+            for idx_f, fx in enumerate(fixed, start=1):
+                lines.append(f"{idx_f}. {fx}")
+        else:
+            lines.append("Fixed / Corrected Issues: None recorded")
+
+        if open_iss:
+            lines.append(f"Open Issues / Warnings ({len(open_iss)}):")
+            for idx_o, op in enumerate(open_iss, start=1):
+                lines.append(f"{idx_o}. {op}")
+        elif warn > 0 or crit > 0:
+            lines.append(f"Open Issues / Warnings: {crit} critical, {warn} optional warnings")
+        else:
+            lines.append("Open Issues / Warnings: None (all checks passed)")
+
+        if ignored:
+            lines.append(f"Ignored Notices: {'; '.join(ignored)}")
+        return clean_chat_output("\n".join(lines))
+
+    verified_block = "\n\n".join(format_verified_facts(t) for t in targets)
+    ai_notes_ctx = " ; ".join(str(n) for t in targets for n in (t.get("aiNotes") or [])[:3])
+    llm_ctx = f"{verified_block}\nAI & ML Notes: {clean_chat_output(ai_notes_ctx)}" if ai_notes_ctx else verified_block
+    return None, verified_block, llm_ctx[:4200]
+
+
 @app.post("/qwen/chat")
 async def chat_assistant(req: ChatRequest):
     query = req.message.strip()
-    rag_hits = retriever.retrieve(query, top_k=5)
+    full_context = req.context.strip() if req.context else ""
+
+    direct_only, verified_facts, scoped_context = build_scoped_context_for_llm(query, full_context)
+    if direct_only:
+        return {
+            "response": clean_chat_output(direct_only),
+            "suggestedFollowUps": [
+                "List all saved reports",
+                "What are the issues in the recent invoice?",
+                "How do I fix missing fields?",
+            ],
+            "timestamp": datetime.now().isoformat(),
+            "modelUsed": "CrossBorder Project & Live DB Intelligence",
+        }
+
+    rag_hits = retriever.retrieve(query, top_k=4)
     rag_block = "\n".join(f"- {doc}" for doc, _ in rag_hits) if rag_hits else "General international trade, customs compliance, and CrossBorder Ready platform workflows."
 
     hs_hint = ""
-    if any(w in query.lower() for w in ["hs", "code", "tariff", "classify", "duty", "apple", "banana", "milk", "valve", "gauge", "boiler", "battery", "bearing", "laptop", "shirt", "coffee"]):
-        code, conf, desc, chap, cands = predict_hs_code_ml(query)
+    q_and_ctx = (query + " " + scoped_context).lower()
+    if any(w in q_and_ctx for w in ["hs", "code", "tariff", "classify", "duty", "apple", "banana", "milk", "valve", "gauge", "boiler", "battery", "bearing", "laptop", "shirt", "coffee", "mouse", "cable"]):
+        code, conf, desc, chap, cands = predict_hs_code_ml(query + " " + scoped_context[:300])
         if conf >= 0.28:
             alt_str = ", ".join(f"{c['code']} ({c['description'][:45]})" for c in cands[:2])
             hs_hint = f"\nTrained ML WCO HS Classifier suggestion: Primary={code} ({desc}, {chap}, conf={round(conf*100,1)}%); Alternatives: {alt_str}."
 
-    context_block = req.context.strip()[:5500] if req.context else "No active document or reports context provided."
-
     messages: List[Dict[str, str]] = []
     if req.history:
-        for turn in req.history[-6:]:
+        for turn in req.history[-4:]:
             role = "assistant" if turn.sender.lower() == "assistant" else "user"
             messages.append({"role": role, "content": turn.content})
 
-    augmented_user_msg = (
-        f"[LIVE DATABASE, REPORTS & ACTIVE WORKBENCH CONTEXT]\n{context_block}\n\n"
-        f"[PROJECT & CUSTOMS KNOWLEDGE BASE]\n{rag_block}{hs_hint}\n\n"
-        f"[USER QUESTION ({req.source or 'copilot'})]\n{query}\n\n"
-        "Instructions: Answer thoroughly using ONLY facts present in the live context & knowledge base above. "
-        "If the user asks to list report names, check recent fixes/warnings, or asks about a specific invoice name or RPT-ID, cite ONLY the exact matching records under [ALL SAVED VALIDATION REPORTS IN DATABASE] and [DETAILED REPORT AUDIT & INVOICE RECORDS] verbatim. "
-        "Respond concisely in a SINGLE pass without repeating any heading or sentence. Never invent missing fields or fake data."
-    )
+    if verified_facts:
+        augmented_user_msg = (
+            f"[VERIFIED REPORT RECORD]\n{scoped_context}\n\n"
+            f"[CUSTOMS KNOWLEDGE BASE]{hs_hint}\n{rag_block}\n\n"
+            f"[USER QUESTION]\n{query}\n\n"
+            "Instructions: Provide a brief, insightful 2-4 sentence AI Compliance Analysis directly answering the user's question based ONLY on the verified report above. "
+            "Do NOT repeat the full header fields or create tables or mention unrelated reports. Write clean plain text with NO markdown symbols (#, **, *, backticks, |)."
+        )
+    else:
+        augmented_user_msg = (
+            f"[ACTIVE CONTEXT]\n{scoped_context}\n\n"
+            f"[PROJECT & CUSTOMS KNOWLEDGE BASE]\n{rag_block}{hs_hint}\n\n"
+            f"[USER QUESTION ({req.source or 'copilot'})]\n{query}\n\n"
+            "Instructions: Answer accurately using ONLY facts present in the context and knowledge base above. "
+            "Write in clean natural plain text with NO markdown symbols (#, **, *, __, backticks, |). Do not repeat headings."
+        )
     messages.append({"role": "user", "content": augmented_user_msg})
 
-    reply = await call_qwen_chat(messages, timeout_sec=32.0, num_predict=420, temperature=0.2)
+    reply = await call_qwen_chat(messages, timeout_sec=35.0, num_predict=360, temperature=0.2)
+    clean_llm = clean_chat_output(reply) if reply else ""
 
-    if reply:
-        return {
-            "response": reply,
-            "suggestedFollowUps": [
-                "List all saved report names and scores",
-                "What issues or warnings were fixed in the recent report?",
-                "How does CrossBorder Ready calculate the readiness score?",
-            ],
-            "timestamp": datetime.now().isoformat(),
-            "modelUsed": f"{QWEN_MODEL} (Trained ML + Live DB RAG + Qwen-2.5 GPU)",
-        }
+    if verified_facts:
+        final_text = f"{verified_facts}\n\nAI Analysis:\n{clean_llm}" if clean_llm else verified_facts
+        model_label = f"{QWEN_MODEL} (Verified DB + Trained ML + GPU Analysis)"
+    elif clean_llm:
+        final_text = clean_llm
+        model_label = f"{QWEN_MODEL} (Trained ML + Live Project RAG)"
+    else:
+        final_text = clean_chat_output(f"Regarding {query}:\n\n{rag_block}{hs_hint}")
+        model_label = "Customs RAG Fallback"
 
     return {
-        "response": f"Regarding \"{query}\":\n\n{rag_block}{hs_hint}\n\n**Live Context:**\n{context_block[:1800]}",
-        "suggestedFollowUps": ["List all report names", "What was fixed in the recent report?", "What is an HS code?"],
+        "response": final_text,
+        "suggestedFollowUps": [
+            "List all saved reports",
+            "What are the issues in the recent invoice?",
+            "How do I fix missing fields?",
+        ],
         "timestamp": datetime.now().isoformat(),
-        "modelUsed": "Customs RAG + Live DB Fallback",
+        "modelUsed": model_label,
     }

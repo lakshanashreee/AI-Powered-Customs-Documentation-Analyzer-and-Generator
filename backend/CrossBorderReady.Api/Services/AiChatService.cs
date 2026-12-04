@@ -146,6 +146,13 @@ public class AiChatService : IAiChatService
 
     private async Task<string> BuildEnrichedContextAsync(AiChatRequest request)
     {
+        var lowMsg = (request.Message ?? "").Trim().ToLowerInvariant();
+        bool isGreeting = Regex.IsMatch(lowMsg, @"^(hi+|hii+|hey+|hello+|good\s*(morning|afternoon|evening)|thanks?|thank\s*you|ok+|bye+|yo+|hola+)\b[!.?\s]*$");
+        if (isGreeting)
+        {
+            return $"[GREETING] User said: {request.Message}";
+        }
+
         var parts = new List<string>();
         if (!string.IsNullOrWhiteSpace(request.Context))
         {
@@ -157,21 +164,23 @@ public class AiChatService : IAiChatService
             using var conn = new SqliteConnection(DatabaseInitializer.ConnectionString);
             await conn.OpenAsync();
 
-            // 1. Live SQLite ValidationReports (ordered newest first) + targeted audit trail expansion
+            // 1. Live SQLite ValidationReports (ordered newest first) + structured JSON for scoped AI reasoning
+            var normMsg = Regex.Replace(lowMsg, @"\b(?:rpt|report)\s*[-#]?\s*(\d+)\b", "rpt-$1");
             var stopTokens = new HashSet<string> {
                 "what", "list", "show", "tell", "about", "everything", "report", "reports",
                 "invoice", "invoices", "recent", "latest", "last", "most", "saved", "names",
                 "name", "fixed", "issue", "issues", "warning", "warnings", "which", "remain",
                 "open", "all", "the", "this", "that", "from", "with", "and", "for", "are",
                 "how", "does", "can", "you", "any", "has", "was", "were", "their", "have",
-                "will", "give", "find", "check", "mention", "out", "get", "status"
+                "will", "give", "find", "check", "mention", "out", "get", "status", "there", "please", "project", "analyze", "result", "results"
             };
-            var queryTokens = Regex.Split((request.Message ?? "").ToLowerInvariant(), @"[^a-z0-9]+")
-                .Where(t => (t.Length >= 4 || Regex.IsMatch(t, @"^(rpt|\d+)$")) && !stopTokens.Contains(t))
+            var explicitRptIds = Regex.Matches(normMsg, @"\brpt-\d+\b").Select(m => m.Value).ToHashSet();
+            var queryTokens = Regex.Split(normMsg, @"[^a-z0-9-]+")
+                .Where(t => (Regex.IsMatch(t, @"^(rpt-\d+|\d{2,})$") || (t.Length >= 4 && !stopTokens.Contains(t))) && t != "rpt")
                 .ToHashSet();
-            var lowMsg = (request.Message ?? "").ToLowerInvariant();
-            bool asksReportsOrInvoice = lowMsg.Contains("report") || lowMsg.Contains("invoice") || lowMsg.Contains("recent") || lowMsg.Contains("latest") || lowMsg.Contains("fixed") || lowMsg.Contains("rpt-") || queryTokens.Any(t => t.Length >= 4);
-            bool asksRecentOnly = lowMsg.Contains("recent") || lowMsg.Contains("latest") || lowMsg.Contains("last report");
+            bool isConceptualHowTo = (lowMsg.Contains("how does") || lowMsg.Contains("how do i") || lowMsg.Contains("what is ") || lowMsg.Contains("calculate")) && !lowMsg.Contains("recent") && !lowMsg.Contains("list") && !lowMsg.Contains("saved") && !lowMsg.Contains("my ") && explicitRptIds.Count == 0;
+            bool asksReportsOrInvoice = !isConceptualHowTo && (lowMsg.Contains("report") || lowMsg.Contains("invoice") || lowMsg.Contains("recent") || lowMsg.Contains("latest") || lowMsg.Contains("fixed") || explicitRptIds.Count > 0 || lowMsg.Contains("warning") || lowMsg.Contains("issue") || queryTokens.Any(t => t.Length >= 4));
+            bool asksRecentOnly = (lowMsg.Contains("recent") || lowMsg.Contains("latest") || lowMsg.Contains("last report")) && explicitRptIds.Count == 0;
 
             using (var rptCmd = conn.CreateCommand())
             {
@@ -187,6 +196,7 @@ public class AiChatService : IAiChatService
                 var summaryLines = new List<string>();
                 var matchedBlocks = new List<string>();
                 var fallbackBlocks = new List<string>();
+                var reportsJsonObjects = new List<object>();
                 int rowIndex = 0;
 
                 using var reader = await rptCmd.ExecuteReaderAsync();
@@ -212,70 +222,94 @@ public class AiChatService : IAiChatService
                     string auditJson = reader.IsDBNull(16) ? "[]" : reader.GetString(16);
                     string subRef = reader.IsDBNull(17) ? "" : reader.GetString(17);
 
+                    var detectedList = new List<string>();
+                    var fixedList = new List<string>();
+                    var ignoredList = new List<string>();
+                    var openList = new List<string>();
+
+                    try
+                    {
+                        detectedList = JsonSerializer.Deserialize<List<string>>(detJson) ?? new List<string>();
+                        foreach (var d in detectedList)
+                        {
+                            var dl = d.ToLowerInvariant();
+                            if (dl.Contains("[corrected]") || dl.Contains("[updated]") || dl.Contains("[added]"))
+                                fixedList.Add(d);
+                            else if (dl.Contains("[ignored]"))
+                                ignoredList.Add(d);
+                            else if (dl.Contains("[unresolved") || dl.Contains("warning") || dl.Contains("missing"))
+                                openList.Add(d);
+                        }
+                    }
+                    catch { }
+
+                    var auditSummary = new List<string>();
+                    try
+                    {
+                        var audits = JsonSerializer.Deserialize<List<AuditRecordDto>>(auditJson) ?? new List<AuditRecordDto>();
+                        foreach (var a in audits)
+                        {
+                            var st = (a.Status ?? "").ToLowerInvariant();
+                            string entry = $"{a.Field}: '{a.Original}' -> '{a.Corrected}' [{a.Status}]{(string.IsNullOrWhiteSpace(a.Note) ? "" : $" (Note: {a.Note})")}";
+                            auditSummary.Add(entry);
+                            if (st is "corrected" or "updated" or "added")
+                                fixedList.Add(entry);
+                            else if (st == "ignored")
+                                ignoredList.Add(entry);
+                            else if ((critCount > 0 || warnCount > 0) && (st.Contains("note") || a.Corrected.Contains("Pending")) && openList.Count == 0 && detectedList.Any(x => !x.Contains("cleared successfully", StringComparison.OrdinalIgnoreCase)))
+                                openList.Add($"{a.Field}: Unresolved / Pending review");
+                        }
+                    }
+                    catch { }
+
+                    var sugList = new List<string>();
+                    try { sugList = JsonSerializer.Deserialize<List<string>>(corrJson) ?? new List<string>(); } catch { }
+
+                    reportsJsonObjects.Add(new
+                    {
+                        reportId,
+                        shipmentId = shipId,
+                        invoiceName = invName,
+                        generatedDateTime = genTime,
+                        route,
+                        status,
+                        issuesCount,
+                        readinessScore = score,
+                        criticalIssues = critCount,
+                        warnings = warnCount,
+                        passedChecks = passCount,
+                        seller,
+                        buyer,
+                        lineItems,
+                        submissionReference = subRef,
+                        fixedIssues = fixedList.Distinct().ToList(),
+                        openIssues = openList.Distinct().ToList(),
+                        ignoredIssues = ignoredList.Distinct().ToList(),
+                        detectedIssues = detectedList,
+                        aiNotes = sugList.Take(4).ToList()
+                    });
+
                     summaryLines.Add(
                         $"{rowIndex}. ReportID={reportId} | InvoiceName=\"{invName}\" | Shipment={shipId} | Generated={genTime} | Status={status} | Score={score}/100 | OpenIssues={issuesCount} (Crit={critCount}, Warn={warnCount}, Passed={passCount}) | Route={route} | Seller={seller} | Buyer={buyer}"
                     );
 
                     string searchable = $"{reportId} {shipId} {invName} {seller} {buyer} {lineItems} {route}".ToLowerInvariant();
-                    bool matchesQuery = queryTokens.Count > 0 && queryTokens.Any(tok => Regex.IsMatch(searchable, $@"\b{Regex.Escape(tok)}\b") || (tok.Length >= 5 && searchable.Contains(tok)));
+                    bool matchesQuery = explicitRptIds.Count > 0
+                        ? explicitRptIds.Contains(reportId.ToLowerInvariant())
+                        : (queryTokens.Count > 0 && queryTokens.Any(tok => Regex.IsMatch(searchable, $@"\b{Regex.Escape(tok)}\b") || (tok.Length >= 5 && searchable.Contains(tok))));
 
                     if (matchesQuery || (asksRecentOnly ? rowIndex == 1 : rowIndex <= 2))
                     {
-                        var detectedList = new List<string>();
-                        var fixedList = new List<string>();
-                        var ignoredList = new List<string>();
-                        var openList = new List<string>();
-
-                        try
-                        {
-                            detectedList = JsonSerializer.Deserialize<List<string>>(detJson) ?? new List<string>();
-                            foreach (var d in detectedList)
-                            {
-                                var dl = d.ToLowerInvariant();
-                                if (dl.Contains("[corrected]") || dl.Contains("[updated]") || dl.Contains("[added]"))
-                                    fixedList.Add(d);
-                                else if (dl.Contains("[ignored]"))
-                                    ignoredList.Add(d);
-                                else if (dl.Contains("[unresolved") || dl.Contains("warning") || dl.Contains("missing"))
-                                    openList.Add(d);
-                            }
-                        }
-                        catch { }
-
-                        var auditSummary = new List<string>();
-                        try
-                        {
-                            var audits = JsonSerializer.Deserialize<List<AuditRecordDto>>(auditJson) ?? new List<AuditRecordDto>();
-                            foreach (var a in audits)
-                            {
-                                var st = (a.Status ?? "").ToLowerInvariant();
-                                string entry = $"{a.Field}: '{a.Original}' -> '{a.Corrected}' [{a.Status}]{(string.IsNullOrWhiteSpace(a.Note) ? "" : $" (Note: {a.Note})")}";
-                                auditSummary.Add(entry);
-                                if (st is "corrected" or "updated" or "added")
-                                    fixedList.Add(entry);
-                                else if (st == "ignored")
-                                    ignoredList.Add(entry);
-                                else if (st.Contains("note") || a.Corrected.Contains("Pending"))
-                                    openList.Add(entry);
-                            }
-                        }
-                        catch { }
-
-                        var sugList = new List<string>();
-                        try { sugList = JsonSerializer.Deserialize<List<string>>(corrJson) ?? new List<string>(); } catch { }
-
                         string block =
                             $"--- {(rowIndex == 1 ? "MOST RECENT REPORT" : $"REPORT #{rowIndex}")} ({reportId}) ---\n" +
                             $"Invoice Name: {invName} | Shipment: {shipId} | Ref: {(string.IsNullOrWhiteSpace(subRef) ? "N/A" : subRef)}\n" +
                             $"Generated: {genTime} | Route: {route} | Status: {status} | Score: {score}/100 (Critical={critCount}, Warnings={warnCount}, Passed={passCount})\n" +
                             $"Seller: {seller} | Buyer: {buyer}\n" +
                             $"Line Items: {lineItems}\n" +
-                            $"Fixed / Corrected Issues: {(fixedList.Count > 0 ? string.Join(" ; ", fixedList.Distinct()) : "None recorded as fixed")}\n" +
-                            $"Open / Unresolved Warnings or Issues: {(openList.Count > 0 ? string.Join(" ; ", openList.Distinct()) : "None")}\n" +
-                            $"Ignored / Exceptions: {(ignoredList.Count > 0 ? string.Join(" ; ", ignoredList.Distinct()) : "None")}\n" +
-                            $"All Detected Issues: {(detectedList.Count > 0 ? string.Join(" ; ", detectedList) : "None")}\n" +
-                            $"Audit Trail: {(auditSummary.Count > 0 ? string.Join(" ; ", auditSummary) : "None")}\n" +
-                            $"AI Notes / Suggestions: {(sugList.Count > 0 ? string.Join(" ; ", sugList.Take(5)) : "None")}";
+                            $"Fixed Issues: {(fixedList.Count > 0 ? string.Join(" ; ", fixedList.Distinct()) : "None")}\n" +
+                            $"Open Issues: {(openList.Count > 0 ? string.Join(" ; ", openList.Distinct()) : "None")}\n" +
+                            $"Ignored Exceptions: {(ignoredList.Count > 0 ? string.Join(" ; ", ignoredList.Distinct()) : "None")}\n" +
+                            $"AI Notes: {(sugList.Count > 0 ? string.Join(" ; ", sugList.Take(4)) : "None")}";
 
                         if (matchesQuery && matchedBlocks.Count < 2)
                             matchedBlocks.Add(block);
@@ -287,6 +321,11 @@ public class AiChatService : IAiChatService
                 var selectedDetails = matchedBlocks.Count > 0 ? matchedBlocks : fallbackBlocks;
                 if (asksReportsOrInvoice)
                 {
+                    var jsonOpts = new JsonSerializerOptions
+                    {
+                        Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+                    };
+                    parts.Add("[REPORTS_JSON]\n" + JsonSerializer.Serialize(reportsJsonObjects, jsonOpts));
                     if (summaryLines.Count > 0)
                     {
                         parts.Add($"[ALL SAVED VALIDATION REPORTS IN DATABASE ({summaryLines.Count} total, newest first)]\n" + string.Join("\n", summaryLines));
@@ -361,21 +400,21 @@ public class AiChatService : IAiChatService
             var sb = new System.Text.StringBuilder();
             if (rptMatch.Success)
             {
-                sb.AppendLine("### Saved Validation Reports");
+                sb.AppendLine("Saved Validation Reports");
                 sb.AppendLine(rptMatch.Groups[1].Value.Trim());
             }
             if (detMatch.Success)
             {
-                sb.AppendLine("\n### Detailed Report Findings & Fixed Issues");
+                sb.AppendLine("\nDetailed Report Findings & Fixed Issues");
                 sb.AppendLine(detMatch.Groups[1].Value.Trim());
             }
             reply = sb.Length > 0 ? sb.ToString().Trim() : enrichedContext;
         }
         else if (msg.Contains("company") || msg.Contains("seller") || msg.Contains("buyer"))
         {
-            reply = $"• **Exporter / Seller:** {(string.IsNullOrWhiteSpace(seller) ? "Not present in uploaded document" : seller)}\n" +
-                    $"• **Importer / Consignee:** {(string.IsNullOrWhiteSpace(buyer) ? "Not present in uploaded document" : buyer)}\n" +
-                    $"• **Cargo:** {(string.IsNullOrWhiteSpace(cargo) ? "Unspecified" : cargo)}";
+            reply = $"Exporter / Seller: {(string.IsNullOrWhiteSpace(seller) ? "Not present in uploaded document" : seller)}\n" +
+                    $"Importer / Consignee: {(string.IsNullOrWhiteSpace(buyer) ? "Not present in uploaded document" : buyer)}\n" +
+                    $"Cargo: {(string.IsNullOrWhiteSpace(cargo) ? "Unspecified" : cargo)}";
         }
         else
         {

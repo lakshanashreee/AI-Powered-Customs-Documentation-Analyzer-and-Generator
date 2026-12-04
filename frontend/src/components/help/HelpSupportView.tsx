@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { ApiService } from '../../services/api';
 import { useShipment } from '../../context/ShipmentContext';
+import { FormattedChatMessage } from '../../utils/formatChatMessage';
 
 interface FaqItem {
   id: string;
@@ -340,12 +341,12 @@ export const HelpSupportView: React.FC = () => {
                   </span>
 
                   <div
-                    className={`max-w-[88%] p-3.5 rounded-2xl whitespace-pre-line leading-relaxed ${isAssistant
+                    className={`max-w-[88%] p-3.5 rounded-2xl leading-relaxed ${isAssistant
                       ? 'bg-gray-50 border border-gray-200 text-gray-800'
                       : 'bg-amber-100/90 text-amber-950 font-medium'
                       }`}
                   >
-                    {msg.text}
+                    <FormattedChatMessage text={msg.text} isUser={!isAssistant} />
                   </div>
                 </div>
               );
@@ -365,6 +366,18 @@ export const HelpSupportView: React.FC = () => {
               You can also ask:
             </span>
             <div className="flex flex-wrap gap-2">
+              <button
+                onClick={() => handleSendMessage('What are the issues in the recent report?')}
+                className="text-[11px] font-semibold text-gray-700 bg-white border border-gray-300 hover:border-cb-gold hover:bg-amber-50/50 px-2.5 py-1 rounded-lg transition-colors"
+              >
+                Recent report issues
+              </button>
+              <button
+                onClick={() => handleSendMessage('List all saved reports')}
+                className="text-[11px] font-semibold text-gray-700 bg-white border border-gray-300 hover:border-cb-gold hover:bg-amber-50/50 px-2.5 py-1 rounded-lg transition-colors"
+              >
+                List saved reports
+              </button>
               <button
                 onClick={() => handleSendMessage('How do I fix missing fields?')}
                 className="text-[11px] font-semibold text-gray-700 bg-white border border-gray-300 hover:border-cb-gold hover:bg-amber-50/50 px-2.5 py-1 rounded-lg transition-colors"

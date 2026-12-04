@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import { useShipment } from '../../context/ShipmentContext';
 import { ApiService } from '../../services/api';
+import { FormattedChatMessage } from '../../utils/formatChatMessage';
 
 interface ChatMessage {
   id: string;
@@ -274,7 +275,7 @@ export const FloatingAiChatWidget: React.FC = () => {
                     : 'bg-white text-gray-800 border border-gray-200/90 rounded-bl-xs'
                     }`}
                 >
-                  <div className="whitespace-pre-wrap">{m.text}</div>
+                  <FormattedChatMessage text={m.text} isUser={m.sender === 'user'} />
                   <div
                     className={`text-[9px] mt-1 text-right ${m.sender === 'user' ? 'text-amber-200/70' : 'text-gray-400'
                       }`}
