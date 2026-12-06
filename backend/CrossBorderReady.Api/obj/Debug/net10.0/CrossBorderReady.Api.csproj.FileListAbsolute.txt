@@ -67,3 +67,10 @@ D:\AI-Powered-Customs-Documentation-Analyzer-and-Generator\backend\CrossBorderRe
 D:\AI-Powered-Customs-Documentation-Analyzer-and-Generator\backend\CrossBorderReady.Api\obj\Debug\net10.0\refint\CrossBorderEngine.dll
 D:\AI-Powered-Customs-Documentation-Analyzer-and-Generator\backend\CrossBorderReady.Api\obj\Debug\net10.0\CrossBorderEngine.pdb
 D:\AI-Powered-Customs-Documentation-Analyzer-and-Generator\backend\CrossBorderReady.Api\obj\Debug\net10.0\ref\CrossBorderEngine.dll
+C:\Users\Lakshana\.gemini\antigravity\brain\674d059e-df6a-4c56-8282-856ab2d87cbf\scratch\dotnet_check\appsettings.json
+C:\Users\Lakshana\.gemini\antigravity\brain\674d059e-df6a-4c56-8282-856ab2d87cbf\scratch\dotnet_check\CrossBorderEngine.staticwebassets.endpoints.json
+C:\Users\Lakshana\.gemini\antigravity\brain\674d059e-df6a-4c56-8282-856ab2d87cbf\scratch\dotnet_check\CrossBorderEngine.exe
+C:\Users\Lakshana\.gemini\antigravity\brain\674d059e-df6a-4c56-8282-856ab2d87cbf\scratch\dotnet_check\CrossBorderEngine.deps.json
+C:\Users\Lakshana\.gemini\antigravity\brain\674d059e-df6a-4c56-8282-856ab2d87cbf\scratch\dotnet_check\CrossBorderEngine.runtimeconfig.json
+C:\Users\Lakshana\.gemini\antigravity\brain\674d059e-df6a-4c56-8282-856ab2d87cbf\scratch\dotnet_check\CrossBorderEngine.dll
+C:\Users\Lakshana\.gemini\antigravity\brain\674d059e-df6a-4c56-8282-856ab2d87cbf\scratch\dotnet_check\CrossBorderEngine.pdb

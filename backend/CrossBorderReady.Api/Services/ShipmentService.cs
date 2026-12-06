@@ -306,6 +306,20 @@ public class ShipmentService : IShipmentService
         string currentCode = hsIssue?.EnteredValue ?? "8482.10";
         if (currentCode == "—" || currentCode == "Missing" || currentCode == "Not in document") currentCode = "8482.10";
 
+        var deductionParts = new List<string>();
+        foreach (var iss in issueList)
+        {
+            if (iss.Severity == "critical" && iss.Status == "open")
+                deductionParts.Add($"{iss.DisplayName} (-20 pts)");
+            else if (iss.Severity == "warning" && iss.Status == "open")
+                deductionParts.Add($"{iss.DisplayName} (-6 pts)");
+            else if (iss.Status == "ignored")
+                deductionParts.Add($"{iss.DisplayName} (ignored, -3 pts)");
+        }
+        string scoreReasonNote = deductionParts.Count > 0
+            ? $"Score breakdown: {score}/100 = 100 base - {100 - score} pts deducted for: {string.Join(", ", deductionParts)}."
+            : $"Score breakdown: {score}/100 = 100 base - 0 deductions (all checks passed or resolved).";
+
         var response = new QwenAnalysisResponse(
             ShipmentId: shipmentNumber,
             ReadinessScore: score,
@@ -315,7 +329,7 @@ public class ShipmentService : IShipmentService
             Issues: issueList,
             AiNotes: new List<string>
             {
-                $"Readiness score recalculated: {score}% ({critical} critical, {warnings} advisory warning(s), {passed} passed).",
+                scoreReasonNote,
                 critical == 0 ? "All mandatory customs checks cleared. Ready for report & submission." : "Mandatory critical issues remain open."
             },
             RecommendedHsCode: new RecommendedHsCodeDto(currentCode, 0.98, "Verified Tariff Classification", $"Chapter {currentCode[..Math.Min(2, currentCode.Length)]}"),
@@ -409,6 +423,19 @@ public class ShipmentService : IShipmentService
         var suggestedCorrections = (request?.AiNotes != null && request.AiNotes.Count > 0)
             ? new List<string>(request.AiNotes)
             : new List<string> { remainingWarnings > 0 ? $"{remainingWarnings} optional warning(s) noted and documented in report." : "All customs requirements verified." };
+        if (!suggestedCorrections.Any(s => s.StartsWith("Score breakdown:", StringComparison.OrdinalIgnoreCase)) && issueList != null)
+        {
+            var submitDeductions = issueList
+                .Where(i => (i.Severity == "critical" && i.Status == "open") || (i.Severity == "warning" && i.Status == "open") || i.Status == "ignored")
+                .Select(i => i.Severity == "critical" && i.Status == "open"
+                    ? $"{i.DisplayName} (-20 pts)"
+                    : (i.Status == "ignored" ? $"{i.DisplayName} (ignored, -3 pts)" : $"{i.DisplayName} (-6 pts)"))
+                .ToList();
+            string reasonLine = submitDeductions.Count > 0
+                ? $"Score breakdown: {finalScore}/100 = 100 base - {100 - finalScore} pts deducted for: {string.Join(", ", submitDeductions)}."
+                : $"Score breakdown: {finalScore}/100 = 100 base - 0 deductions (all checks passed or resolved).";
+            suggestedCorrections.Insert(0, reasonLine);
+        }
         if (!string.IsNullOrWhiteSpace(request?.ExceptionReason))
         {
             suggestedCorrections.Add($"Exception Note: {request.ExceptionReason}");

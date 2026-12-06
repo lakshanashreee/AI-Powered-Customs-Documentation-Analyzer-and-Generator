@@ -1,4 +1,4 @@
-﻿import React, { useState } from 'react';
+import React, { useState } from 'react';
 import {
   CheckCircle2,
   AlertTriangle,
@@ -19,6 +19,7 @@ import { Badge } from '../common/Badge';
 import { SubmissionModal } from '../common/SubmissionModal';
 import { jsPDF } from 'jspdf';
 import { formatMoney } from '../../utils/currency';
+import { computeScoreBreakdown } from '../../utils/scoreBreakdown';
 
 export const Step4ReportSubmit: React.FC = () => {
   const {
@@ -40,12 +41,22 @@ export const Step4ReportSubmit: React.FC = () => {
     lastExtractedFields,
     isOriginManual,
     isDestinationManual,
-    aiNotes
+    aiNotes,
+    hasExtractedDocument
   } = useShipment();
 
   const [isSubmissionModalOpen, setIsSubmissionModalOpen] = useState(false);
   const [downloadToast, setDownloadToast] = useState<string | null>(null);
   const [showExtractedData, setShowExtractedData] = useState(false);
+
+  const scoreBreakdown = computeScoreBreakdown(issues);
+  const correctedCriticals = issues.filter(i => i.severity === 'critical' && i.status === 'corrected').length;
+  const correctedWarnings = issues.filter(i => i.severity === 'warning' && (i.status === 'corrected' || i.status === 'updated' || i.status === 'added')).length;
+  const ignoredWarnings = issues.filter(i => i.status === 'ignored').length;
+  const hsIssue = issues.find(i => i.field === 'hs_code');
+  const valIssue = issues.find(i => i.field === 'declared_value');
+  const isHsReady = hsIssue ? (hsIssue.severity === 'passed' || hsIssue.status === 'corrected' || hsIssue.status === 'updated' || hsIssue.status === 'added') : false;
+  const isValReady = valIssue ? (valIssue.severity === 'passed' || valIssue.status === 'corrected' || valIssue.status === 'updated' || valIssue.status === 'added') : Number(shipmentDetails.declaredValue) > 0;
 
   const handleSaveNote = (e: React.FormEvent) => {
     e.preventDefault();
@@ -54,9 +65,13 @@ export const Step4ReportSubmit: React.FC = () => {
   };
 
   const handlePreFillSuggestedReason = () => {
-    setExceptionReason(
-      `Net merchandise weight is ${shipmentDetails.totalWeight} kg; variance accounted for by pallet and protective packaging.`
-    );
+    if (scoreBreakdown.deductions.length > 0) {
+      setExceptionReason(
+        `Acknowledged ${scoreBreakdown.deductions.length} open item(s) (${scoreBreakdown.deductions.map(d => `${d.field}: ${d.points} pts`).join('; ')}). Document analyzed strictly from uploaded fields.`
+      );
+    } else {
+      setExceptionReason('All customs fields verified and complete.');
+    }
   };
 
   const handleDownloadCsv = () => {
@@ -106,16 +121,22 @@ export const Step4ReportSubmit: React.FC = () => {
         : 'Not specified';
       doc.text(`Route: ${origTxt} to ${destTxt}`, 14, 49);
       const eligibilityStatus = criticalCount === 0 ? (warningsCount > 0 ? 'Ready (Warnings Logged)' : 'Ready') : 'Review Required';
-      doc.text(`Readiness Score: ${readinessScore} / 100 (${eligibilityStatus}) | Warnings: ${warningsCount} | Total: ${formatMoney(shipmentDetails.declaredValue, shipmentDetails.currency)}`, 14, 56);
+      doc.text(`Readiness Score: ${readinessScore} / 100 (${eligibilityStatus}) | Open Critical: ${criticalCount} | Open Warnings: ${warningsCount} | Total: ${formatMoney(shipmentDetails.declaredValue, shipmentDetails.currency)}`, 14, 56);
+      doc.setFontSize(9);
+      doc.setTextColor(90, 60, 20);
+      const reasonLines = doc.splitTextToSize(`Score Calculation: ${scoreBreakdown.formulaText} — ${scoreBreakdown.summaryReason}`, 182);
+      doc.text(reasonLines, 14, 62);
 
       // Section
+      const sectionStartY = 64 + reasonLines.length * 4;
       doc.setDrawColor(200, 200, 200);
-      doc.line(14, 62, 196, 62);
+      doc.line(14, sectionStartY, 196, sectionStartY);
+      doc.setTextColor(40, 40, 40);
       doc.setFontSize(13);
-      doc.text('Field-by-Field Corrections Audit Trail', 14, 70);
+      doc.text('Field-by-Field Corrections Audit Trail', 14, sectionStartY + 8);
 
       // Table rows
-      let y = 80;
+      let y = sectionStartY + 18;
       auditRecords.forEach((record) => {
         doc.setFontSize(10);
         doc.setTextColor(20, 20, 20);
@@ -260,38 +281,71 @@ export const Step4ReportSubmit: React.FC = () => {
           </div>
 
           {/* Section 2: Readiness After Fixes & Customs Clearance Eligibility */}
-          <div className="bg-white rounded-3xl p-6 border border-gray-200 shadow-card flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="text-xs font-bold text-gray-400 uppercase tracking-wider">
-                  2. AI Compliance Analysis
-                </span>
-                <span className="text-xs font-semibold text-gray-700">
-                  Shipment #{shipmentDetails.shipmentNumber}
-                </span>
+          <div className="bg-white rounded-3xl p-6 border border-gray-200 shadow-card space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-bold text-gray-400 uppercase tracking-wider">
+                    2. AI Compliance Analysis
+                  </span>
+                  <span className="text-xs font-semibold text-gray-700">
+                    Shipment #{shipmentDetails.shipmentNumber}
+                  </span>
+                </div>
+                <h2 className="text-lg font-bold text-gray-950 mt-1">
+                  Readiness after fixes
+                </h2>
+                <div className="mt-2">
+                  {criticalCount === 0 ? (
+                    <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800 border border-emerald-300">
+                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700" />
+                      ELIGIBLE FOR ELECTRONIC CUSTOMS ENTRY (ACE / CDS)
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-red-100 text-red-800 border border-red-300">
+                      <AlertTriangle className="w-3.5 h-3.5 text-red-700" />
+                      STATUTORY HOLD: {criticalCount} CRITICAL ISSUE(S) MUST BE RESOLVED
+                    </span>
+                  )}
+                </div>
               </div>
-              <h2 className="text-lg font-bold text-gray-950 mt-1">
-                Readiness after fixes
-              </h2>
-              <div className="mt-2">
-                {criticalCount === 0 ? (
-                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800 border border-emerald-300">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700" />
-                    ELIGIBLE FOR ELECTRONIC CUSTOMS ENTRY (ACE / CDS)
-                  </span>
-                ) : (
-                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-red-100 text-red-800 border border-red-300">
-                    <AlertTriangle className="w-3.5 h-3.5 text-red-700" />
-                    STATUTORY HOLD: {criticalCount} CRITICAL ISSUE(S) MUST BE RESOLVED
-                  </span>
-                )}
+
+              {/* Score Delta Display */}
+              <div className="flex items-baseline gap-2 bg-amber-50/80 px-4 py-3 rounded-2xl border border-amber-200/80 self-start sm:self-auto">
+                <span className={`text-3xl font-extrabold ${readinessScore >= 90 ? 'text-emerald-700' : 'text-amber-700'}`}>{readinessScore}</span>
+                <span className="text-xs font-semibold text-gray-400">/ 100</span>
               </div>
             </div>
 
-            {/* Score Delta Display */}
-            <div className="flex items-baseline gap-2 bg-amber-50/80 px-4 py-3 rounded-2xl border border-amber-200/80 self-start sm:self-auto">
-              <span className="text-3xl font-extrabold text-emerald-700">{readinessScore}</span>
-              <span className="text-xs font-semibold text-gray-400">/ 100</span>
+            {/* Precise Score Calculation & Reason Breakdown */}
+            <div className="p-3.5 rounded-2xl bg-amber-50/60 border border-amber-200/80 space-y-2 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-bold text-cb-brown">
+                  Why is the score {readinessScore} / 100?
+                </span>
+                <span className="font-mono font-bold text-gray-900 bg-white px-2.5 py-0.5 rounded-lg border border-amber-200">
+                  {scoreBreakdown.formulaText}
+                </span>
+              </div>
+              {scoreBreakdown.deductions.length > 0 ? (
+                <ul className="space-y-1 text-gray-700">
+                  {scoreBreakdown.deductions.map((d) => (
+                    <li key={d.id} className="flex items-center justify-between gap-2 bg-white/80 px-2.5 py-1 rounded-lg border border-amber-100">
+                      <span>
+                        <strong className="text-gray-900">{d.field}</strong>
+                        <span className="text-gray-500"> — {d.reason}</span>
+                      </span>
+                      <span className={`font-mono font-bold flex-shrink-0 ${d.severity === 'critical' ? 'text-red-600' : 'text-amber-700'}`}>
+                        {d.points} pts
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-emerald-800 font-medium">
+                  No point deductions — all mandatory and advisory checks passed or resolved.
+                </p>
+              )}
             </div>
           </div>
 
@@ -300,22 +354,22 @@ export const Step4ReportSubmit: React.FC = () => {
             {/* Critical issues */}
             <div className="bg-white rounded-2xl p-4 border border-gray-200 shadow-card">
               <span className="text-xs font-semibold text-gray-500 block">Critical issues</span>
-              <span className="text-base font-extrabold text-emerald-700 block mt-1">
-                {issues.filter(i => i.severity === 'critical' && i.status === 'corrected').length} corrected
+              <span className={`text-base font-extrabold block mt-1 ${criticalCount > 0 ? 'text-red-600' : 'text-emerald-700'}`}>
+                {criticalCount} open {criticalCount > 0 ? `(−${scoreBreakdown.criticalPenalty} pts)` : ''}
               </span>
-              <span className="text-[11px] text-gray-400 block mt-0.5">
-                {criticalCount > 0 ? `${criticalCount} remaining` : 'No critical issues remaining'}
+              <span className="text-[11px] text-gray-500 block mt-0.5">
+                {correctedCriticals} corrected · {criticalCount > 0 ? 'Must resolve to submit' : 'No critical issues remaining'}
               </span>
             </div>
 
             {/* Warnings */}
             <div className="bg-white rounded-2xl p-4 border border-gray-200 shadow-card">
               <span className="text-xs font-semibold text-gray-500 block">Warnings</span>
-              <span className="text-base font-extrabold text-amber-700 block mt-1">
-                {issues.filter(i => i.severity === 'warning' && i.status === 'corrected').length} corrected · {issues.filter(i => i.status === 'ignored').length} ignored
+              <span className={`text-base font-extrabold block mt-1 ${warningsCount > 0 || ignoredWarnings > 0 ? 'text-amber-700' : 'text-emerald-700'}`}>
+                {warningsCount} open {warningsCount > 0 ? `(−${scoreBreakdown.warningPenalty} pts)` : ''}
               </span>
-              <span className="text-[11px] text-amber-600/90 block mt-0.5">
-                {isNoteSaved ? 'Note attached' : (warningsCount > 0 ? 'Review or attach note' : 'Clear')}
+              <span className="text-[11px] text-amber-700/90 block mt-0.5">
+                {correctedWarnings} corrected · {ignoredWarnings} ignored {ignoredWarnings > 0 ? `(−${scoreBreakdown.ignoredPenalty} pts)` : ''} · {isNoteSaved ? 'Note attached' : (warningsCount > 0 ? 'Review or submit as-is' : 'Clear')}
               </span>
             </div>
 
@@ -387,8 +441,21 @@ export const Step4ReportSubmit: React.FC = () => {
                             <Badge variant="corrected" label="Corrected" />
                           ) : record.status === 'Added' ? (
                             <Badge variant="added" label="Added" />
-                          ) : (
+                          ) : record.status === 'Updated' ? (
                             <Badge variant="updated" label="Updated" />
+                          ) : record.status === 'Passed' ? (
+                            <Badge variant="passed" label="Passed" />
+                          ) : record.status === 'Ignored' ? (
+                            <Badge variant="needs_note" label="Ignored (−3 pts)" />
+                          ) : (
+                            <Badge
+                              variant="needs_note"
+                              label={
+                                scoreBreakdown.deductions.some((d) => d.field === record.field && d.severity === 'critical')
+                                  ? 'Critical (−20 pts)'
+                                  : 'Open warning (−6 pts)'
+                              }
+                            />
                           )}
                         </td>
                       </tr>
@@ -448,12 +515,28 @@ export const Step4ReportSubmit: React.FC = () => {
             {/* Verification Checklist */}
             <ul className="space-y-2 text-xs">
               <li className="flex items-center gap-2 text-gray-800">
-                <CheckCircle2 className="w-4 h-4 text-emerald-600 flex-shrink-0" />
-                <span>Declared transaction value verified</span>
+                {isValReady ? (
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600 flex-shrink-0" />
+                ) : (
+                  <AlertTriangle className="w-4 h-4 text-amber-500 flex-shrink-0" />
+                )}
+                <span>
+                  {isValReady
+                    ? `Declared value verified (${formatMoney(shipmentDetails.declaredValue, shipmentDetails.currency)})`
+                    : 'Declared transaction value not detected (optional)'}
+                </span>
               </li>
               <li className="flex items-center gap-2 text-gray-800">
-                <CheckCircle2 className="w-4 h-4 text-emerald-600 flex-shrink-0" />
-                <span>Harmonized System tariff code classified</span>
+                {isHsReady ? (
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600 flex-shrink-0" />
+                ) : (
+                  <AlertTriangle className="w-4 h-4 text-amber-500 flex-shrink-0" />
+                )}
+                <span>
+                  {isHsReady
+                    ? 'Harmonized System tariff code classified'
+                    : 'HS tariff code advisory pending (optional, −6 pts)'}
+                </span>
               </li>
               <li className="flex items-center gap-2 text-gray-800">
                 {isNoteSaved || !exceptionReason.trim() ? (
@@ -462,7 +545,7 @@ export const Step4ReportSubmit: React.FC = () => {
                   <AlertTriangle className="w-4 h-4 text-amber-500 flex-shrink-0" />
                 )}
                 <span className={isNoteSaved ? 'text-gray-800' : (exceptionReason.trim() ? 'text-amber-800 font-medium' : 'text-gray-800')}>
-                  {isNoteSaved ? 'Packaging exception note documented' : (exceptionReason.trim() ? 'Exception note pending save' : 'Carrier weight manifest verified')}
+                  {isNoteSaved ? 'Exception note documented' : (exceptionReason.trim() ? 'Exception note pending save' : `${warningsCount} advisory notice(s) open (optional)`)}
                 </span>
               </li>
               <li className="flex items-center gap-2 text-gray-800">
@@ -477,7 +560,7 @@ export const Step4ReportSubmit: React.FC = () => {
               </li>
             </ul>
 
-            {/* Reason for Ignoring Weight Mismatch Form */}
+            {/* Reason for Ignoring / Missing Fields Form */}
             <form onSubmit={handleSaveNote} className="space-y-3 pt-2 border-t border-gray-100">
               <div className="flex items-center justify-between">
                 <label className="block text-xs font-bold text-gray-800">
@@ -498,7 +581,7 @@ export const Step4ReportSubmit: React.FC = () => {
                 value={exceptionReason}
                 onChange={(e) => setExceptionReason(e.target.value)}
                 rows={3}
-                placeholder="Explain why 96 kg is retained when the invoice shows 118 kg..."
+                placeholder="Optional: add context for any missing fields or advisory notices before saving report..."
                 className="w-full p-3 rounded-xl border border-gray-300 focus:border-cb-gold focus:ring-2 focus:ring-cb-gold/20 outline-none text-xs text-gray-800 transition-all placeholder:text-gray-400"
               />
 
@@ -568,9 +651,9 @@ export const Step4ReportSubmit: React.FC = () => {
             <button
               type="button"
               onClick={handleSubmit}
-              disabled={isSubmitting || !isReadyToSubmit || criticalCount > 0}
+              disabled={isSubmitting || !hasExtractedDocument || !isReadyToSubmit || criticalCount > 0}
               className={`w-full py-3.5 px-4 rounded-2xl font-extrabold text-sm shadow-md transition-all flex items-center justify-center gap-2 ${
-                isReadyToSubmit && criticalCount === 0 && !isSubmitting
+                hasExtractedDocument && isReadyToSubmit && criticalCount === 0 && !isSubmitting
                   ? 'bg-cb-gold hover:bg-cb-gold-hover text-cb-brown active:scale-95 cursor-pointer'
                   : 'bg-gray-200 text-gray-400 cursor-not-allowed shadow-none'
               }`}
@@ -580,7 +663,7 @@ export const Step4ReportSubmit: React.FC = () => {
                   <Loader2 className="w-4 h-4 animate-spin text-cb-brown" />
                   <span>Submitting to Customs Brokerage...</span>
                 </>
-              ) : isReadyToSubmit && criticalCount === 0 ? (
+              ) : hasExtractedDocument && isReadyToSubmit && criticalCount === 0 ? (
                 <>
                   <Unlock className="w-4 h-4" />
                   <span>Submit for customs clearance</span>

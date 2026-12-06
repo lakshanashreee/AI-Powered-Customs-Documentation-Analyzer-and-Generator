@@ -11,6 +11,7 @@ import { useShipment } from '../../context/ShipmentContext';
 import { Badge } from '../common/Badge';
 import { ValidationIssue } from '../../types';
 import { formatMoney } from '../../utils/currency';
+import { computeScoreBreakdown } from '../../utils/scoreBreakdown';
 
 export const Step2ValidationSummary: React.FC = () => {
   const {
@@ -18,6 +19,7 @@ export const Step2ValidationSummary: React.FC = () => {
     issues,
     criticalCount,
     warningsCount,
+    checksPassedCount,
     setStep,
     setSelectedIssueId,
     triggerRevalidation,
@@ -27,6 +29,8 @@ export const Step2ValidationSummary: React.FC = () => {
     isOriginManual,
     isDestinationManual
   } = useShipment();
+
+  const breakdown = computeScoreBreakdown(issues);
 
   // Top 3 issues (sorted highest priority first: criticals first, then warnings)
   const top3Issues = issues.slice(0, 3);
@@ -115,8 +119,27 @@ ${issues.map((i) => `- [${i.severity.toUpperCase()}] ${i.displayName}: ${i.descr
         </div>
       </div>
 
-      {/* 2 Summary KPI Stat Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+      {/* 3 Summary KPI Stat Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        {/* Readiness Score */}
+        <div className="bg-white rounded-2xl p-6 border border-gray-200 shadow-card flex flex-col justify-between">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold uppercase tracking-wider text-gray-500">
+              Readiness Score
+            </span>
+            <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200">
+              {breakdown.totalDeductions === 0 ? 'Perfect' : `-${breakdown.totalDeductions} pts`}
+            </span>
+          </div>
+          <div className="mt-1 flex items-baseline gap-1">
+            <span className={`text-4xl font-extrabold ${breakdown.score >= 90 ? 'text-emerald-600' : 'text-amber-600'}`}>
+              {breakdown.score}
+            </span>
+            <span className="text-sm font-semibold text-gray-400">/ 100</span>
+          </div>
+          <span className="text-[11px] text-gray-500 mt-1">{checksPassedCount} checks passed</span>
+        </div>
+
         {/* Errors - Critical issues */}
         <div className="bg-white rounded-2xl p-6 border border-gray-200 shadow-card flex items-center justify-between">
           <div>
@@ -126,6 +149,7 @@ ${issues.map((i) => `- [${i.severity.toUpperCase()}] ${i.displayName}: ${i.descr
             <span className="text-4xl font-extrabold text-red-600 mt-1 block">
               {criticalCount}
             </span>
+            <span className="text-[11px] text-gray-400 block mt-1">−20 pts each</span>
           </div>
           <div className="w-12 h-12 rounded-full bg-red-50 text-red-600 flex items-center justify-center">
             <AlertCircle className="w-7 h-7" />
@@ -141,11 +165,46 @@ ${issues.map((i) => `- [${i.severity.toUpperCase()}] ${i.displayName}: ${i.descr
             <span className="text-4xl font-extrabold text-amber-500 mt-1 block">
               {warningsCount}
             </span>
+            <span className="text-[11px] text-gray-400 block mt-1">−6 pts per open warning</span>
           </div>
           <div className="w-12 h-12 rounded-full bg-amber-50 text-amber-500 flex items-center justify-center">
             <AlertTriangle className="w-7 h-7" />
           </div>
         </div>
+      </div>
+
+      {/* Precise Score Breakdown Reason Box */}
+      <div className="bg-amber-50/60 rounded-2xl p-4 sm:p-5 border border-amber-200/80 space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="text-xs font-bold text-cb-brown uppercase tracking-wider">
+            Why the score is {breakdown.score} / 100
+          </span>
+          <span className="text-xs font-mono font-bold text-gray-800 bg-white px-2.5 py-1 rounded-lg border border-amber-200">
+            {breakdown.formulaText}
+          </span>
+        </div>
+        {breakdown.deductions.length > 0 ? (
+          <div className="flex flex-wrap gap-2">
+            {breakdown.deductions.map((d) => (
+              <span
+                key={d.id}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium border ${
+                  d.severity === 'critical'
+                    ? 'bg-red-50 text-red-800 border-red-200'
+                    : 'bg-white text-amber-900 border-amber-300'
+                }`}
+              >
+                <span className="font-bold">{d.points} pts</span>
+                <span>{d.field}</span>
+                <span className="text-[11px] text-gray-500">({d.reason})</span>
+              </span>
+            ))}
+          </div>
+        ) : (
+          <p className="text-xs text-emerald-800 font-medium">
+            No deductions applied — every check passed or was resolved.
+          </p>
+        )}
       </div>
 
       {/* Live Extracted Data & Autonomous AI Analysis Summary */}

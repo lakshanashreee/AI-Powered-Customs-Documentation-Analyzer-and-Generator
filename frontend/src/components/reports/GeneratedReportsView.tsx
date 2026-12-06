@@ -640,6 +640,24 @@ export const GeneratedReportsView: React.FC = () => {
                       </span>
                     </div>
                   </div>
+                  <div className="p-2.5 rounded-xl bg-amber-50/70 border border-amber-200/80 text-[11px] text-amber-950">
+                    <strong>Score reason:</strong>{' '}
+                    {selectedReport.readinessScore === 100
+                      ? '100 base − 0 deductions = 100 / 100 (all checks passed or resolved).'
+                      : (() => {
+                          const critPts = (selectedReport.criticalIssues || 0) * 20;
+                          const warnPts = (selectedReport.warnings || 0) * 6;
+                          const totalDrop = Math.max(0, 100 - selectedReport.readinessScore);
+                          const ignoredPts = Math.max(0, totalDrop - critPts - warnPts);
+                          const parts: string[] = [];
+                          if (selectedReport.criticalIssues > 0) parts.push(`${selectedReport.criticalIssues} critical × 20 = −${critPts}`);
+                          if (selectedReport.warnings > 0) parts.push(`${selectedReport.warnings} open warning${selectedReport.warnings > 1 ? 's' : ''} × 6 = −${warnPts}`);
+                          if (ignoredPts > 0) parts.push(`ignored items = −${ignoredPts}`);
+                          return parts.length > 0
+                            ? `100 base − ${totalDrop} pts (${parts.join(' · ')}) = ${selectedReport.readinessScore} / 100.`
+                            : `100 base − ${totalDrop} pts = ${selectedReport.readinessScore} / 100.`;
+                        })()}
+                  </div>
                 </div>
 
                 <div className="space-y-2.5">
@@ -665,18 +683,24 @@ export const GeneratedReportsView: React.FC = () => {
                       Audit Trail & Corrections Applied
                     </h3>
                     <div className="space-y-2">
-                      {selectedReport.auditRecords.map((rec, idx) => (
+                      {selectedReport.auditRecords.map((rec, idx) => {
+                        const isPendingOrIgnored = rec.status === 'Needs note' || rec.status === 'Ignored';
+                        return (
                         <div key={idx} className="p-2.5 rounded-xl bg-gray-50 border border-gray-200 text-xs space-y-1">
                           <div className="flex items-center justify-between">
                             <span className="font-bold text-gray-900">{rec.field}</span>
-                            <span className="text-[10px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
-                              ✓ {rec.status}
+                            <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${
+                              isPendingOrIgnored
+                                ? 'text-amber-800 bg-amber-50 border-amber-200'
+                                : 'text-emerald-700 bg-emerald-50 border-emerald-200'
+                            }`}>
+                              {rec.status === 'Needs note' ? 'Open warning (−6 pts)' : rec.status === 'Ignored' ? 'Ignored (−3 pts)' : `✓ ${rec.status}`}
                             </span>
                           </div>
                           <div className="text-[11px] text-gray-600 flex items-center gap-1.5">
-                            <span className="line-through text-gray-400">{rec.original}</span>
+                            <span className={isPendingOrIgnored ? 'text-gray-500' : 'line-through text-gray-400'}>{rec.original}</span>
                             <span>→</span>
-                            <span className="font-semibold text-emerald-800">{rec.corrected}</span>
+                            <span className={`font-semibold ${isPendingOrIgnored ? 'text-amber-800' : 'text-emerald-800'}`}>{rec.corrected}</span>
                           </div>
                           {rec.note && (
                             <p className="text-[10px] text-amber-800 bg-amber-50/70 p-1 rounded border border-amber-200 mt-1">
@@ -684,7 +708,8 @@ export const GeneratedReportsView: React.FC = () => {
                             </p>
                           )}
                         </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   </div>
                 )}

@@ -1,4 +1,4 @@
-﻿import React from 'react';
+import React from 'react';
 import { Header } from './components/common/Header';
 import { Stepper } from './components/common/Stepper';
 import { Step1UploadDetails } from './components/step1_upload/Step1UploadDetails';
@@ -13,7 +13,7 @@ import { FloatingAiChatWidget } from './components/common/FloatingAiChatWidget';
 import { useShipment } from './context/ShipmentContext';
 
 export const AppContent: React.FC = () => {
-  const { currentStep, activeNavTab, authUser, loginUser } = useShipment();
+  const { currentStep, activeNavTab, authUser, loginUser, hasExtractedDocument } = useShipment();
 
   // If user is not authenticated, render the Login Page
   if (!authUser) {
@@ -42,17 +42,17 @@ export const AppContent: React.FC = () => {
             {/* 4-Step Stepper Ribbon */}
             <Stepper />
 
-            {/* Step 1: Upload & Details */}
-            {currentStep === 1 && <Step1UploadDetails />}
+            {/* Step 1: Upload & Details (enforced whenever no document has been extracted yet) */}
+            {(currentStep === 1 || !hasExtractedDocument) && <Step1UploadDetails />}
 
             {/* Step 2: AI Validation */}
-            {currentStep === 2 && <Step2ValidationSummary />}
+            {hasExtractedDocument && currentStep === 2 && <Step2ValidationSummary />}
 
             {/* Step 3: Review & Fix */}
-            {currentStep === 3 && <Step3ReviewWorkbench />}
+            {hasExtractedDocument && currentStep === 3 && <Step3ReviewWorkbench />}
 
             {/* Step 4: Report & Submit */}
-            {currentStep === 4 && <Step4ReportSubmit />}
+            {hasExtractedDocument && currentStep === 4 && <Step4ReportSubmit />}
           </>
         )}
       </main>

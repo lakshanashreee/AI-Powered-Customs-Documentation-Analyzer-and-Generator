@@ -18,6 +18,7 @@ import { useShipment } from '../../context/ShipmentContext';
 import { Badge } from '../common/Badge';
 import { ManualEditModal } from '../common/ManualEditModal';
 import { formatMoney } from '../../utils/currency';
+import { computeScoreBreakdown } from '../../utils/scoreBreakdown';
 
 export const Step3ReviewWorkbench: React.FC = () => {
   const {
@@ -46,6 +47,7 @@ export const Step3ReviewWorkbench: React.FC = () => {
 
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [actionFeedback, setActionFeedback] = useState<string | null>(null);
+  const scoreBreakdown = computeScoreBreakdown(issues);
 
   const quantityIssue = issues.find((i) => i.field === 'quantity');
   const weightIssue = issues.find((i) => i.field === 'gross_weight');
@@ -167,6 +169,9 @@ export const Step3ReviewWorkbench: React.FC = () => {
               style={{ width: `${readinessScore}%` }}
             />
           </div>
+          <span className="text-[11px] font-mono text-gray-500 mt-1.5">
+            {scoreBreakdown.totalDeductions === 0 ? '100 base − 0' : `100 − ${scoreBreakdown.totalDeductions} pts`}
+          </span>
         </div>
 
         {/* Critical issues */}
@@ -207,6 +212,26 @@ export const Step3ReviewWorkbench: React.FC = () => {
             <CheckCircle2 className="w-6 h-6" />
           </div>
         </div>
+      </div>
+
+      {/* Precise Score Breakdown Reason Strip */}
+      <div className="bg-amber-50/70 rounded-2xl px-4 py-3 border border-amber-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+        <div className="space-y-0.5">
+          <span className="font-bold text-cb-brown">
+            Score Breakdown ({readinessScore} / 100):
+          </span>{' '}
+          <span className="font-mono text-gray-800">{scoreBreakdown.formulaText}</span>
+          {scoreBreakdown.deductions.length > 0 && (
+            <div className="text-[11px] text-amber-900 mt-1">
+              Deductions: {scoreBreakdown.deductions.map((d) => `${d.field} (${d.points} pts)`).join(' · ')}
+            </div>
+          )}
+        </div>
+        {scoreBreakdown.deductions.length > 0 && (
+          <span className="text-[11px] font-semibold text-gray-600 flex-shrink-0">
+            Accepting/editing an issue restores its deducted points.
+          </span>
+        )}
       </div>
 
       {/* Main 2-Column Split Workbench Area */}

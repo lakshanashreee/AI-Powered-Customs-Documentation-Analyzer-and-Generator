@@ -1490,7 +1490,22 @@ async def analyze_compliance(req: AnalyzeRequest):
     score = 100 - (crit_count * 20) - (warn_count * 6) - (ignored_count * 3)
     score = max(10, min(100, score))
 
-    ai_notes = []
+    deduction_parts = []
+    for iss in issues:
+        if iss["severity"] == "critical" and iss["status"] == "open":
+            deduction_parts.append(f"{iss['displayName']} (-20 pts)")
+        elif iss["severity"] == "warning" and iss["status"] == "open":
+            deduction_parts.append(f"{iss['displayName']} (-6 pts)")
+        elif iss["status"] == "ignored":
+            deduction_parts.append(f"{iss['displayName']} (ignored, -3 pts)")
+
+    score_reason_note = (
+        f"Score breakdown: {score}/100 = 100 base - {100 - score} pts deducted for: {', '.join(deduction_parts)}."
+        if deduction_parts
+        else f"Score breakdown: {score}/100 = 100 base - 0 deductions (all checks passed or resolved)."
+    )
+
+    ai_notes = [score_reason_note]
     if per_product_hs:
         ai_notes.extend(per_product_hs)
     else:

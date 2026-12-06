@@ -17,6 +17,9 @@ import { formatMoney } from '../utils/currency';
 
 interface ShipmentContextType {
   currentStep: number;
+  maxReachedStep: number;
+  hasExtractedDocument: boolean;
+  canAccessStep: (step: number) => boolean;
   setStep: (step: number) => void;
   activeNavTab: 'shipments' | 'reports' | 'help' | 'account';
   setActiveNavTab: (tab: 'shipments' | 'reports' | 'help' | 'account') => void;
@@ -103,6 +106,7 @@ export const ShipmentProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   };
 
   const [currentStep, setCurrentStep] = useState<number>(1);
+  const [maxReachedStep, setMaxReachedStep] = useState<number>(1);
   const [activeNavTab, setActiveNavTab] = useState<'shipments' | 'reports' | 'help' | 'account'>('shipments');
 
   const [shipmentDetails, setShipmentDetails] = useState<ShipmentDetails>(INITIAL_SHIPMENT_DETAILS);
@@ -303,12 +307,34 @@ export const ShipmentProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }
   };
 
+  const hasExtractedDocument = useMemo(() => {
+    return documents.some((d) => d.status === 'extracted') && lastExtractedFields !== null;
+  }, [documents, lastExtractedFields]);
+
   const removeDocument = (id: string) => {
-    setDocuments((prev) => prev.filter((d) => d.id !== id));
+    setDocuments((prev) => {
+      const remaining = prev.filter((d) => d.id !== id);
+      if (!remaining.some((d) => d.status === 'extracted')) {
+        setLastExtractedFields(null);
+        setIssues([]);
+        setAuditRecords([]);
+        setAiNotes([]);
+        setCustomInvoiceName('');
+        setShipmentDetails(INITIAL_SHIPMENT_DETAILS);
+        setIsOriginManual(false);
+        setIsDestinationManual(false);
+        setMaxReachedStep(1);
+        setCurrentStep(1);
+      }
+      return remaining;
+    });
   };
 
-  // Re-generate issues dynamically
+  // Re-generate issues dynamically (only when a document has been extracted)
   const triggerRevalidation = async () => {
+    if (!documents.some((d) => d.status === 'extracted') && lastExtractedFields === null) {
+      return;
+    }
     setIsValidating(true);
     try {
       const qwenRes = await ApiService.runQwenComplianceAnalysis(shipmentDetails, lastExtractedFields, {
@@ -321,13 +347,13 @@ export const ShipmentProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         setSelectedIssueId(qwenRes.issues[0].id);
       }
 
-      // Sync audit records accurately (keep passed checks as 'Passed', open notices as 'Needs note')
+        // Sync audit records accurately (keep passed checks as 'Passed', ignored as 'Ignored', open notices as 'Needs note')
       const records: AuditRecord[] = qwenRes.issues.map((i) => ({
         field: i.displayName,
         original: i.enteredValue,
-        corrected: i.severity === 'passed' ? i.invoiceValue : (i.status === 'corrected' ? i.invoiceValue : (i.status === 'ignored' ? `${i.enteredValue} retained` : 'Pending review')),
-        status: i.severity === 'passed' ? 'Passed' : (i.status === 'corrected' ? 'Corrected' : 'Needs note'),
-        statusType: i.severity === 'passed' || i.status === 'corrected' ? 'success' : 'warning',
+        corrected: i.severity === 'passed' ? i.invoiceValue : (i.status === 'corrected' || i.status === 'updated' || i.status === 'added' ? i.enteredValue || i.invoiceValue : (i.status === 'ignored' ? `${i.enteredValue} (Ignored)` : 'Pending review')),
+        status: i.severity === 'passed' ? 'Passed' : (i.status === 'corrected' ? 'Corrected' : (i.status === 'updated' ? 'Updated' : (i.status === 'added' ? 'Added' : (i.status === 'ignored' ? 'Ignored' : 'Needs note')))),
+        statusType: i.severity === 'passed' || i.status === 'corrected' || i.status === 'updated' || i.status === 'added' ? 'success' : 'warning',
         note: i.field.includes('weight') ? exceptionReason : undefined
       }));
       setAuditRecords(records);
@@ -336,10 +362,27 @@ export const ShipmentProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }
   };
 
-  // Step change hook: auto-run dynamic validation when moving to Step 2
+  const canAccessStep = (step: number): boolean => {
+    if (step <= 1) return true;
+    if (!hasExtractedDocument) return false;
+    if (step === 2) return true;
+    if (step === 3) return maxReachedStep >= 2;
+    if (step === 4) return maxReachedStep >= 3 || (maxReachedStep >= 2 && criticalCount === 0);
+    return false;
+  };
+
+  // Strict sequential pipeline step transition
   const setStep = (step: number) => {
+    if (!canAccessStep(step)) {
+      if (!hasExtractedDocument) {
+        setCurrentStep(1);
+        setMaxReachedStep(1);
+      }
+      return;
+    }
     setCurrentStep(step);
-    if (step === 2 || step === 3) {
+    setMaxReachedStep((prev) => Math.max(prev, step));
+    if (step === 2 || (step === 3 && issues.length === 0)) {
       triggerRevalidation();
     }
   };
@@ -497,7 +540,8 @@ export const ShipmentProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         if (matchingIssue && rec.field === matchingIssue.displayName) {
           return {
             ...rec,
-            status: 'Needs note',
+            corrected: `${matchingIssue.enteredValue || '—'} (Ignored)`,
+            status: 'Ignored',
             statusType: 'warning'
           };
         }
@@ -545,6 +589,7 @@ export const ShipmentProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   };
 
   const submitForCustomsClearance = async () => {
+    if (!hasExtractedDocument) return;
     setIsSubmitting(true);
     try {
       const localDateTime = formatLocalDateTime(new Date());
@@ -645,9 +690,16 @@ export const ShipmentProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const resetDemo = () => {
     setCurrentStep(1);
+    setMaxReachedStep(1);
     setShipmentDetails(INITIAL_SHIPMENT_DETAILS);
     setDocuments(INITIAL_DOCUMENTS);
+    setLastExtractedFields(null);
+    setCustomInvoiceName('');
+    setIsOriginManual(false);
+    setIsDestinationManual(false);
+    setAiNotes([]);
     setIssues([]);
+    setAuditRecords([]);
     setSelectedIssueId('issue-1');
     setExceptionReason('');
     setIsNoteSaved(false);
@@ -659,6 +711,9 @@ export const ShipmentProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     <ShipmentContext.Provider
       value={{
         currentStep,
+        maxReachedStep,
+        hasExtractedDocument,
+        canAccessStep,
         setStep,
         activeNavTab,
         setActiveNavTab,
