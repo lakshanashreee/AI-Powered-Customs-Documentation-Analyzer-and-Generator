@@ -1,5 +1,5 @@
-﻿import React, { useState } from 'react';
-import { Lock, Mail, Eye, EyeOff, ShieldCheck, ArrowRight, Loader2, KeyRound } from 'lucide-react';
+import React, { useState } from 'react';
+import { Lock, Mail, Eye, EyeOff, ArrowRight, Loader2 } from 'lucide-react';
 import { ApiService } from '../../services/api';
 
 interface LoginPageProps {
@@ -40,12 +40,6 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
     } finally {
       setIsLoading(false);
     }
-  };
-
-  const handleSelectPreRegisteredUser = (userEmail: string, userPass: string) => {
-    setEmail(userEmail);
-    setPassword(userPass);
-    setErrorMessage(null);
   };
 
   return (
@@ -164,63 +158,6 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
               )}
             </button>
           </form>
-
-          {/* Pre-Registered Accounts Helper Box */}
-          <div className="p-4 bg-amber-50/70 border border-amber-200 rounded-2xl space-y-2.5 text-xs">
-            <div className="flex items-center gap-1.5 font-bold text-gray-900">
-              <KeyRound className="w-3.5 h-3.5 text-amber-700" />
-              <span>Registered Database Accounts (Click to Fill):</span>
-            </div>
-
-            <div className="space-y-1.5">
-              <button
-                type="button"
-                onClick={() => handleSelectPreRegisteredUser('user@customs-ready.com', 'User@2026!')}
-                className="w-full text-left p-2 rounded-lg bg-white border border-gray-200 hover:border-cb-gold transition-colors flex items-center justify-between"
-              >
-                <div>
-                  <span className="font-bold text-gray-900 block">Customs Shipper Lead</span>
-                  <span className="text-[11px] text-gray-500 font-mono">user@customs-ready.com</span>
-                </div>
-                <span className="text-[10px] text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full font-semibold border border-emerald-200">
-                  Verified Shipper
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => handleSelectPreRegisteredUser('admin@crossborder.io', 'Admin@Customs2026!')}
-                className="w-full text-left p-2 rounded-lg bg-white border border-gray-200 hover:border-cb-gold transition-colors flex items-center justify-between"
-              >
-                <div>
-                  <span className="font-bold text-gray-900 block">Admin Officer</span>
-                  <span className="text-[11px] text-gray-500 font-mono">admin@crossborder.io</span>
-                </div>
-                <span className="text-[10px] text-blue-700 bg-blue-50 px-2 py-0.5 rounded-full font-semibold border border-blue-200">
-                  Admin
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => handleSelectPreRegisteredUser('broker@crossborder.io', 'Broker@2026!')}
-                className="w-full text-left p-2 rounded-lg bg-white border border-gray-200 hover:border-cb-gold transition-colors flex items-center justify-between"
-              >
-                <div>
-                  <span className="font-bold text-gray-900 block">Customs Broker</span>
-                  <span className="text-[11px] text-gray-500 font-mono">broker@crossborder.io</span>
-                </div>
-                <span className="text-[10px] text-purple-700 bg-purple-50 px-2 py-0.5 rounded-full font-semibold border border-purple-200">
-                  Broker
-                </span>
-              </button>
-            </div>
-
-            <div className="flex items-center gap-1.5 text-[10px] text-gray-500 pt-1">
-              <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
-              <span>Passwords securely verified using PBKDF2 SHA-256 against SQLite database.</span>
-            </div>
-          </div>
         </div>
 
         <p className="mt-4 text-center text-[11px] text-gray-400">

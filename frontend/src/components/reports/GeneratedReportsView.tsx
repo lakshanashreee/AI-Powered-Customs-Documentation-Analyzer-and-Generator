@@ -1,4 +1,4 @@
-﻿import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   FileText,
   Search,
@@ -9,14 +9,19 @@ import {
   ChevronDown,
   Plus,
   Trash2,
-  AlertTriangle
+  AlertTriangle,
+  CheckSquare,
+  Square
 } from 'lucide-react';
 import { jsPDF } from 'jspdf';
 import { useShipment } from '../../context/ShipmentContext';
 import { ReportItem } from '../../types';
 
 export const GeneratedReportsView: React.FC = () => {
-  const { reports, deleteReport, setActiveNavTab, setStep } = useShipment();
+  const { reports, deleteReport, deleteReportsBulk, setActiveNavTab, setStep, authUser } = useShipment();
+  const isAdmin =
+    String(authUser?.id || '').toLowerCase() === 'user-2' ||
+    String(authUser?.role || '').toLowerCase().includes('admin');
 
   // Filter States
   const [searchQuery, setSearchQuery] = useState('');
@@ -25,10 +30,19 @@ export const GeneratedReportsView: React.FC = () => {
   const [destinationFilter, setDestinationFilter] = useState('All');
   const [sortBy, setSortBy] = useState('Newest first');
 
-  // Selected report for Slide-Over Drawer & Delete Confirmation
+  // Multi-select state for combined PDF export
+  const [selectedReportIds, setSelectedReportIds] = useState<string[]>([]);
+
+  // Selected report for Slide-Over Drawer & Delete Confirmations
   const [selectedReport, setSelectedReport] = useState<ReportItem | null>(null);
   const [reportToDelete, setReportToDelete] = useState<ReportItem | null>(null);
+  const [isBulkDeleteOpen, setIsBulkDeleteOpen] = useState(false);
   const [downloadToast, setDownloadToast] = useState<string | null>(null);
+
+  useEffect(() => {
+    const validIds = new Set(reports.map((r) => r.reportId));
+    setSelectedReportIds((prev) => prev.filter((id) => validIds.has(id)));
+  }, [reports]);
 
   // Dynamic Statistics computed from actual reports in database/state
   const stats = useMemo(() => {
@@ -49,9 +63,9 @@ export const GeneratedReportsView: React.FC = () => {
     return count;
   }, [searchQuery, dateRange, statusFilter, destinationFilter]);
 
-  // Filtered reports
+  // Filtered and sorted reports
   const filteredReports = useMemo(() => {
-    return reports.filter((report) => {
+    const filtered = reports.filter((report) => {
       if (searchQuery.trim()) {
         const query = searchQuery.toLowerCase().trim();
         const matchesQuery =
@@ -59,7 +73,8 @@ export const GeneratedReportsView: React.FC = () => {
           report.shipmentId.toLowerCase().includes(query) ||
           report.invoiceName.toLowerCase().includes(query) ||
           report.seller.toLowerCase().includes(query) ||
-          report.buyer.toLowerCase().includes(query);
+          report.buyer.toLowerCase().includes(query) ||
+          (report.createdByUserName || '').toLowerCase().includes(query);
         if (!matchesQuery) return false;
       }
 
@@ -73,7 +88,17 @@ export const GeneratedReportsView: React.FC = () => {
 
       return true;
     });
-  }, [reports, searchQuery, statusFilter, destinationFilter]);
+
+    const sorted = [...filtered];
+    if (sortBy === 'Oldest first') {
+      sorted.sort((a, b) => a.generatedDateTime.localeCompare(b.generatedDateTime));
+    } else if (sortBy === 'Most issues') {
+      sorted.sort((a, b) => b.issuesCount - a.issuesCount);
+    } else {
+      sorted.sort((a, b) => b.generatedDateTime.localeCompare(a.generatedDateTime));
+    }
+    return sorted;
+  }, [reports, searchQuery, statusFilter, destinationFilter, sortBy]);
 
   const handleClearFilters = () => {
     setSearchQuery('');
@@ -82,47 +107,133 @@ export const GeneratedReportsView: React.FC = () => {
     setDestinationFilter('All');
   };
 
+  const toggleReportSelection = (reportId: string) => {
+    setSelectedReportIds((prev) =>
+      prev.includes(reportId) ? prev.filter((id) => id !== reportId) : [...prev, reportId]
+    );
+  };
+
+  const allFilteredSelected =
+    filteredReports.length > 0 && filteredReports.every((r) => selectedReportIds.includes(r.reportId));
+
+  const handleToggleSelectAll = () => {
+    if (filteredReports.length === 0) return;
+    if (allFilteredSelected) {
+      setSelectedReportIds([]);
+    } else {
+      setSelectedReportIds(filteredReports.map((r) => r.reportId));
+    }
+  };
+
+  const appendReportToPdf = (doc: jsPDF, report: ReportItem, isFirstReport: boolean, indexNum?: number, totalNum?: number) => {
+    if (!isFirstReport) {
+      doc.addPage();
+    }
+
+    doc.setFillColor(53, 28, 21);
+    doc.rect(0, 0, 210, 24, 'F');
+    doc.setTextColor(255, 181, 0);
+    doc.setFontSize(15);
+    const headerTitle =
+      indexNum && totalNum
+        ? `CrossBorder Ready - ${report.reportId} (${indexNum} of ${totalNum})`
+        : `CrossBorder Ready - ${report.reportId}`;
+    doc.text(headerTitle, 14, 16);
+
+    doc.setTextColor(40, 40, 40);
+    doc.setFontSize(10.5);
+    let y = 34;
+    const addMetaLine = (label: string, val: string) => {
+      const lines = doc.splitTextToSize(`${label}: ${val}`, 180);
+      lines.forEach((ln: string) => {
+        if (y > 278) {
+          doc.addPage();
+          y = 20;
+        }
+        doc.text(ln, 14, y);
+        y += 6;
+      });
+    };
+
+    addMetaLine('Shipment', report.shipmentId);
+    addMetaLine('Invoice', report.invoiceName);
+    addMetaLine('Generated', report.generatedDateTime);
+    if (report.createdByUserName) {
+      addMetaLine('Prepared By', `${report.createdByUserName}${report.createdByRole ? ` (${report.createdByRole})` : ''}`);
+    }
+    addMetaLine('Route', report.route);
+    addMetaLine('Status', report.status);
+    addMetaLine('Readiness Score', `${report.readinessScore} / 100`);
+
+    y += 2;
+    doc.setDrawColor(220, 220, 220);
+    doc.line(14, y, 196, y);
+    y += 8;
+
+    doc.setFontSize(12);
+    doc.setTextColor(20, 20, 20);
+    doc.text('Invoice & Entity Particulars', 14, y);
+    y += 7;
+    doc.setFontSize(10);
+    doc.setTextColor(80, 80, 80);
+    addMetaLine('Seller', report.seller);
+    addMetaLine('Buyer / Consignee', report.buyer);
+    addMetaLine('Declared Cargo', report.lineItems);
+
+    y += 4;
+    if (y > 265) {
+      doc.addPage();
+      y = 20;
+    }
+    doc.setFontSize(12);
+    doc.setTextColor(20, 20, 20);
+    doc.text('Audit Findings & Validation Notes', 14, y);
+    y += 7;
+    doc.setFontSize(9);
+    doc.setTextColor(90, 90, 90);
+    (report.detectedIssues || []).forEach((issue) => {
+      const wrapped = doc.splitTextToSize(`• ${issue}`, 180);
+      wrapped.forEach((line: string) => {
+        if (y > 278) {
+          doc.addPage();
+          y = 20;
+        }
+        doc.text(line, 14, y);
+        y += 5.5;
+      });
+    });
+
+    if (report.auditRecords && report.auditRecords.length > 0) {
+      y += 4;
+      if (y > 265) {
+        doc.addPage();
+        y = 20;
+      }
+      doc.setFontSize(12);
+      doc.setTextColor(20, 20, 20);
+      doc.text('Audit Trail & Corrections Applied', 14, y);
+      y += 7;
+      doc.setFontSize(9);
+      doc.setTextColor(90, 90, 90);
+      report.auditRecords.forEach((rec) => {
+        const lineText = `• ${rec.field}: "${rec.original}" -> "${rec.corrected}" [${rec.status}]${rec.note ? ` (Note: ${rec.note})` : ''}`;
+        const wrapped = doc.splitTextToSize(lineText, 180);
+        wrapped.forEach((line: string) => {
+          if (y > 278) {
+            doc.addPage();
+            y = 20;
+          }
+          doc.text(line, 14, y);
+          y += 5.5;
+        });
+      });
+    }
+  };
+
   const handleDownloadReportPdf = (report: ReportItem) => {
     try {
       const doc = new jsPDF();
-      doc.setFillColor(53, 28, 21);
-      doc.rect(0, 0, 210, 24, 'F');
-      doc.setTextColor(255, 181, 0);
-      doc.setFontSize(15);
-      doc.text(`CrossBorder Ready - ${report.reportId}`, 14, 16);
-
-      doc.setTextColor(40, 40, 40);
-      doc.setFontSize(11);
-      doc.text(`Shipment: ${report.shipmentId}`, 14, 35);
-      doc.text(`Invoice: ${report.invoiceName}`, 14, 42);
-      doc.text(`Generated: ${report.generatedDateTime}`, 14, 49);
-      doc.text(`Route: ${report.route}`, 14, 56);
-      doc.text(`Status: ${report.status}`, 14, 63);
-      doc.text(`Readiness Score: ${report.readinessScore} / 100`, 14, 70);
-
-      doc.setDrawColor(220, 220, 220);
-      doc.line(14, 76, 196, 76);
-
-      doc.setFontSize(12);
-      doc.setTextColor(20, 20, 20);
-      doc.text('Invoice & Entity Particulars', 14, 85);
-      doc.setFontSize(10);
-      doc.setTextColor(80, 80, 80);
-      doc.text(`Seller: ${report.seller}`, 14, 93);
-      doc.text(`Buyer / Consignee: ${report.buyer}`, 14, 100);
-      doc.text(`Declared Cargo: ${report.lineItems}`, 14, 107);
-
-      doc.setFontSize(12);
-      doc.setTextColor(20, 20, 20);
-      doc.text('Audit Findings & Validation Notes', 14, 120);
-      let y = 128;
-      report.detectedIssues.forEach((issue) => {
-        doc.setFontSize(9);
-        doc.setTextColor(100, 100, 100);
-        doc.text(`• ${issue}`, 14, y);
-        y += 7;
-      });
-
+      appendReportToPdf(doc, report, true);
       doc.save(`${report.reportId}_Customs_Audit_Report.pdf`);
       setDownloadToast(`Downloaded ${report.reportId}.pdf`);
       setTimeout(() => setDownloadToast(null), 3000);
@@ -132,56 +243,44 @@ export const GeneratedReportsView: React.FC = () => {
     }
   };
 
-  const handleDownloadReportCsv = (report: ReportItem) => {
-    const headers = ['REPORT ID', 'SHIPMENT ID', 'INVOICE NAME', 'DATE', 'ROUTE', 'STATUS', 'READINESS', 'SELLER', 'BUYER'];
-    const row = [
-      `"${report.reportId}"`,
-      `"${report.shipmentId}"`,
-      `"${report.invoiceName}"`,
-      `"${report.generatedDateTime}"`,
-      `"${report.route}"`,
-      `"${report.status}"`,
-      `"${report.readinessScore}"`,
-      `"${report.seller}"`,
-      `"${report.buyer}"`
-    ];
-    const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), row.join(',')].join('\n');
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement('a');
-    link.setAttribute('href', encodedUri);
-    link.setAttribute('download', `${report.reportId}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+  const handleExportSelectedPdf = () => {
+    if (selectedReportIds.length === 0) {
+      setDownloadToast('Select one or more reports using the checkboxes or "Select", then click Export PDF.');
+      setTimeout(() => setDownloadToast(null), 3500);
+      return;
+    }
+    const chosen = filteredReports.filter((r) => selectedReportIds.includes(r.reportId));
+    const listToExport = chosen.length > 0 ? chosen : reports.filter((r) => selectedReportIds.includes(r.reportId));
+    if (listToExport.length === 0) return;
 
-    setDownloadToast(`Exported ${report.reportId}.csv`);
-    setTimeout(() => setDownloadToast(null), 3000);
+    try {
+      const doc = new jsPDF();
+      listToExport.forEach((rpt, idx) => {
+        appendReportToPdf(doc, rpt, idx === 0, idx + 1, listToExport.length);
+      });
+      doc.save(`Selected_${listToExport.length}_Customs_Reports.pdf`);
+      setDownloadToast(`Exported ${listToExport.length} selected report(s) into a single PDF`);
+      setTimeout(() => setDownloadToast(null), 3500);
+    } catch (e) {
+      console.error(e);
+      alert('Unable to generate combined PDF');
+    }
   };
 
-  const handleExportAllCsv = () => {
-    if (filteredReports.length === 0) return;
-    const headers = ['REPORT ID', 'SHIPMENT ID', 'INVOICE NAME', 'DATE', 'ROUTE', 'STATUS', 'ISSUES COUNT', 'READINESS'];
-    const rows = filteredReports.map((r) => [
-      `"${r.reportId}"`,
-      `"${r.shipmentId}"`,
-      `"${r.invoiceName}"`,
-      `"${r.generatedDateTime}"`,
-      `"${r.route}"`,
-      `"${r.status}"`,
-      `"${r.issuesCount}"`,
-      `"${r.readinessScore}"`
-    ]);
-    const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows.map((e) => e.join(','))].join('\n');
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement('a');
-    link.setAttribute('href', encodedUri);
-    link.setAttribute('download', 'CrossBorder_Customs_Reports.csv');
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-
-    setDownloadToast('All filtered reports exported to CSV');
-    setTimeout(() => setDownloadToast(null), 3000);
+  const handleExportAllPdf = () => {
+    if (reports.length === 0) return;
+    try {
+      const doc = new jsPDF();
+      reports.forEach((rpt, idx) => {
+        appendReportToPdf(doc, rpt, idx === 0, idx + 1, reports.length);
+      });
+      doc.save('All_CrossBorder_Customs_Reports.pdf');
+      setDownloadToast(`Exported all ${reports.length} report(s) into a single PDF`);
+      setTimeout(() => setDownloadToast(null), 3500);
+    } catch (e) {
+      console.error(e);
+      alert('Unable to generate combined PDF');
+    }
   };
 
   return (
@@ -189,25 +288,70 @@ export const GeneratedReportsView: React.FC = () => {
       {/* Breadcrumb Navigation */}
       <div className="text-xs text-gray-500 font-medium">Reports</div>
 
-      {/* Page Title & Top Action */}
+      {/* Page Title & Top PDF Export Actions */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <h1 className="text-2xl sm:text-3xl font-extrabold text-gray-950 tracking-tight">
             Generated Reports
           </h1>
           <p className="text-xs sm:text-sm text-gray-600 mt-1">
-            View, search, filter and manage customs validation reports.
+            {isAdmin
+              ? 'Viewing all customs validation reports submitted across all roles.'
+              : 'View, search, filter and export your own customs validation reports.'}
           </p>
         </div>
 
-        <button
-          onClick={handleExportAllCsv}
-          disabled={reports.length === 0}
-          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-gray-300 bg-white hover:bg-gray-50 text-gray-800 font-bold text-xs shadow-sm transition-all disabled:opacity-40 self-start sm:self-auto"
-        >
-          <Download className="w-3.5 h-3.5 text-gray-600" />
-          <span>Export CSV</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+          <button
+            type="button"
+            onClick={handleToggleSelectAll}
+            disabled={filteredReports.length === 0}
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border font-bold text-xs shadow-sm transition-all disabled:opacity-40 ${
+              allFilteredSelected && filteredReports.length > 0
+                ? 'border-cb-gold bg-amber-50 text-cb-brown'
+                : 'border-gray-300 bg-white hover:bg-gray-50 text-gray-800'
+            }`}
+          >
+            {allFilteredSelected && filteredReports.length > 0 ? (
+              <CheckSquare className="w-3.5 h-3.5 text-cb-brown" />
+            ) : (
+              <Square className="w-3.5 h-3.5 text-gray-500" />
+            )}
+            <span>{allFilteredSelected && filteredReports.length > 0 ? 'Deselect All' : 'Select'}</span>
+          </button>
+
+          {selectedReportIds.length > 0 && (
+            <>
+              <button
+                type="button"
+                onClick={() => setIsBulkDeleteOpen(true)}
+                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-xs shadow-sm transition-all animate-in fade-in"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Delete ({selectedReportIds.length})</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleExportSelectedPdf}
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-cb-gold bg-amber-50 hover:bg-amber-100 text-cb-brown font-bold text-xs shadow-sm transition-all animate-in fade-in"
+              >
+                <FileText className="w-3.5 h-3.5 text-red-500" />
+                <span>Export PDF ({selectedReportIds.length})</span>
+              </button>
+            </>
+          )}
+
+          <button
+            type="button"
+            onClick={handleExportAllPdf}
+            disabled={reports.length === 0}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-cb-gold hover:bg-cb-gold-hover text-cb-brown font-extrabold text-xs shadow-sm transition-all disabled:opacity-40"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>Export All</span>
+          </button>
+        </div>
       </div>
 
       {/* Toast Notification */}
@@ -443,9 +587,19 @@ export const GeneratedReportsView: React.FC = () => {
             <table className="w-full text-left text-xs">
               <thead className="bg-gray-50 text-gray-500 font-semibold uppercase tracking-wider text-[10px] border-b border-gray-200">
                 <tr>
-                  <th className="py-3 px-4">REPORT ID</th>
+                  <th className="py-3 pl-4 pr-2 w-9">
+                    <input
+                      type="checkbox"
+                      checked={allFilteredSelected}
+                      onChange={handleToggleSelectAll}
+                      title="Select all visible reports"
+                      className="w-4 h-4 rounded border-gray-300 accent-amber-500 cursor-pointer"
+                    />
+                  </th>
+                  <th className="py-3 px-3">REPORT ID</th>
                   <th className="py-3 px-3">SHIPMENT ID</th>
                   <th className="py-3 px-3">INVOICE NAME</th>
+                  {isAdmin && <th className="py-3 px-3">PREPARED BY</th>}
                   <th className="py-3 px-3">GENERATED DATE & TIME</th>
                   <th className="py-3 px-3">ROUTE</th>
                   <th className="py-3 px-3">STATUS</th>
@@ -454,9 +608,23 @@ export const GeneratedReportsView: React.FC = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100">
-                {filteredReports.map((report) => (
-                  <tr key={report.id} className="hover:bg-amber-50/30 transition-colors">
-                    <td className="py-3.5 px-4 font-mono font-bold text-gray-900">
+                {filteredReports.map((report) => {
+                  const isChecked = selectedReportIds.includes(report.reportId);
+                  return (
+                  <tr
+                    key={report.id}
+                    className={`transition-colors ${isChecked ? 'bg-amber-50/60' : 'hover:bg-amber-50/30'}`}
+                  >
+                    <td className="py-3.5 pl-4 pr-2">
+                      <input
+                        type="checkbox"
+                        checked={isChecked}
+                        onChange={() => toggleReportSelection(report.reportId)}
+                        aria-label={`Select ${report.reportId}`}
+                        className="w-4 h-4 rounded border-gray-300 accent-amber-500 cursor-pointer"
+                      />
+                    </td>
+                    <td className="py-3.5 px-3 font-mono font-bold text-gray-900">
                       {report.reportId}
                     </td>
                     <td className="py-3.5 px-3 font-mono text-gray-600">
@@ -465,6 +633,13 @@ export const GeneratedReportsView: React.FC = () => {
                     <td className="py-3.5 px-3 font-medium text-gray-800">
                       {report.invoiceName}
                     </td>
+                    {isAdmin && (
+                      <td className="py-3.5 px-3 text-gray-600">
+                        <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-gray-100 text-gray-700 font-medium text-[11px]">
+                          {report.createdByUserName || 'Legacy / Unassigned'}
+                        </span>
+                      </td>
+                    )}
                     <td className="py-3.5 px-3 text-gray-600 font-mono">
                       {report.generatedDateTime}
                     </td>
@@ -521,7 +696,8 @@ export const GeneratedReportsView: React.FC = () => {
                       </div>
                     </td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -574,6 +750,7 @@ export const GeneratedReportsView: React.FC = () => {
                     </div>
                     <p className="text-xs text-gray-500 font-mono mt-0.5">
                       {selectedReport.reportId} · Shipment {selectedReport.shipmentId}
+                      {selectedReport.createdByUserName ? ` · ${selectedReport.createdByUserName}` : ''}
                     </p>
                   </div>
 
@@ -684,7 +861,7 @@ export const GeneratedReportsView: React.FC = () => {
                     </h3>
                     <div className="space-y-2">
                       {selectedReport.auditRecords.map((rec, idx) => {
-                        const isPendingOrIgnored = rec.status === 'Needs note' || rec.status === 'Ignored';
+                        const isPendingOrIgnored = rec.status === 'Needs note' || rec.status === 'Ignored' || rec.status === 'Needs verification';
                         return (
                         <div key={idx} className="p-2.5 rounded-xl bg-gray-50 border border-gray-200 text-xs space-y-1">
                           <div className="flex items-center justify-between">
@@ -694,7 +871,13 @@ export const GeneratedReportsView: React.FC = () => {
                                 ? 'text-amber-800 bg-amber-50 border-amber-200'
                                 : 'text-emerald-700 bg-emerald-50 border-emerald-200'
                             }`}>
-                              {rec.status === 'Needs note' ? 'Open warning (−6 pts)' : rec.status === 'Ignored' ? 'Ignored (−3 pts)' : `✓ ${rec.status}`}
+                              {rec.status === 'Needs note'
+                                ? 'Open warning (−6 pts)'
+                                : rec.status === 'Needs verification'
+                                ? 'Needs manual verification (−6 pts)'
+                                : rec.status === 'Ignored'
+                                ? 'Ignored (−3 pts)'
+                                : `✓ ${rec.status}`}
                             </span>
                           </div>
                           <div className="text-[11px] text-gray-600 flex items-center gap-1.5">
@@ -720,15 +903,8 @@ export const GeneratedReportsView: React.FC = () => {
                   onClick={() => handleDownloadReportPdf(selectedReport)}
                   className="flex-1 inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl border border-gray-300 bg-white hover:bg-gray-50 text-gray-800 font-bold text-xs shadow-xs transition-colors"
                 >
-                  <Download className="w-4 h-4 text-gray-600" />
+                  <Download className="w-4 h-4 text-red-500" />
                   <span>Download PDF</span>
-                </button>
-                <button
-                  onClick={() => handleDownloadReportCsv(selectedReport)}
-                  className="flex-1 inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl border border-gray-300 bg-white hover:bg-gray-50 text-gray-800 font-bold text-xs shadow-xs transition-colors"
-                >
-                  <Download className="w-4 h-4 text-gray-600" />
-                  <span>Download CSV</span>
                 </button>
                 <button
                   onClick={() => {
@@ -785,15 +961,80 @@ export const GeneratedReportsView: React.FC = () => {
                   type="button"
                   onClick={async () => {
                     const idToRemove = reportToDelete.reportId || reportToDelete.id;
-                    await deleteReport(idToRemove);
+                    const ok = await deleteReport(idToRemove);
                     setReportToDelete(null);
-                    setDownloadToast(`Deleted report ${idToRemove}`);
-                    setTimeout(() => setDownloadToast(null), 3000);
+                    setDownloadToast(
+                      ok
+                        ? `Deleted report ${idToRemove}`
+                        : `Could not delete ${idToRemove}: backend database did not confirm deletion. Restart the .NET API on port 5000.`
+                    );
+                    setTimeout(() => setDownloadToast(null), 4000);
                   }}
                   className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-rose-500 hover:bg-rose-600 text-white font-bold text-xs shadow-sm transition-colors"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
                   <span>Yes, Delete Report</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Bulk Delete Selected Confirmation Modal */}
+      {isBulkDeleteOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-xs animate-in fade-in">
+          <div className="bg-white rounded-3xl max-w-md w-full border border-rose-200 shadow-2xl overflow-hidden">
+            <div className="bg-rose-50 px-6 py-4 border-b border-rose-100 flex items-center justify-between">
+              <div className="flex items-center gap-2.5 text-rose-800">
+                <div className="w-9 h-9 rounded-full bg-rose-100 border border-rose-200 flex items-center justify-center text-rose-600">
+                  <AlertTriangle className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-extrabold text-rose-900">Delete Selected Reports</h3>
+                  <p className="text-[11px] text-rose-700">{selectedReportIds.length} report(s) selected</p>
+                </div>
+              </div>
+              <button
+                onClick={() => setIsBulkDeleteOpen(false)}
+                className="p-1.5 rounded-full text-rose-400 hover:text-rose-700 hover:bg-rose-100/70 transition-colors"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-6 space-y-4">
+              <div className="p-3.5 rounded-2xl bg-rose-50/70 border border-rose-200/80 text-xs text-rose-800 leading-relaxed">
+                Are you sure you want to delete <strong>{selectedReportIds.length} selected report(s)</strong>? Once deleted, <strong>you cannot get them back</strong> in your dashboard.
+              </div>
+
+              <div className="flex items-center justify-end gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setIsBulkDeleteOpen(false)}
+                  className="px-4 py-2 rounded-xl border border-gray-300 bg-white hover:bg-gray-50 text-gray-700 font-semibold text-xs transition-colors"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const count = selectedReportIds.length;
+                    const ids = [...selectedReportIds];
+                    const ok = await deleteReportsBulk(ids);
+                    setIsBulkDeleteOpen(false);
+                    if (ok) {
+                      setSelectedReportIds([]);
+                      setDownloadToast(`Deleted ${count} selected report(s)`);
+                    } else {
+                      setDownloadToast('Bulk delete failed in backend database. Restart the .NET API on port 5000 and retry.');
+                    }
+                    setTimeout(() => setDownloadToast(null), 4000);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-rose-500 hover:bg-rose-600 text-white font-bold text-xs shadow-sm transition-colors"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Delete {selectedReportIds.length} Report(s)</span>
                 </button>
               </div>
             </div>

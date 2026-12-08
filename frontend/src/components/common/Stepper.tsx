@@ -15,22 +15,22 @@ export const Stepper: React.FC = () => {
     {
       id: 1,
       label: 'Upload & details',
-      statusLabel: (curr) => (curr > 1 ? 'Completed' : 'Active')
+      statusLabel: (curr) => (curr > 1 ? 'Completed' : '')
     },
     {
       id: 2,
       label: 'AI validation',
-      statusLabel: (curr, unlocked) => (!unlocked ? 'Locked' : curr > 2 ? 'Completed' : curr === 2 ? 'In progress' : 'Ready')
+      statusLabel: (curr, unlocked) => (!unlocked ? '' : curr > 2 ? 'Completed' : curr === 2 ? 'In progress' : 'Ready')
     },
     {
       id: 3,
       label: 'Review & fix',
-      statusLabel: (curr, unlocked) => (!unlocked ? 'Locked' : curr > 3 ? 'Completed' : curr === 3 ? 'In progress' : 'Ready')
+      statusLabel: (curr, unlocked) => (!unlocked ? '' : curr > 3 ? 'Completed' : curr === 3 ? 'In progress' : 'Ready')
     },
     {
       id: 4,
       label: 'Report & submit',
-      statusLabel: (curr, unlocked) => (!unlocked ? 'Locked' : curr === 4 ? 'In progress' : 'Ready')
+      statusLabel: (curr, unlocked) => (!unlocked ? '' : curr === 4 ? 'In progress' : 'Ready')
     }
   ];
 

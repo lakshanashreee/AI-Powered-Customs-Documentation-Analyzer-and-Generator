@@ -32,189 +32,198 @@ MODELS_DIR = BASE_DIR / "models"
 MODELS_DIR.mkdir(parents=True, exist_ok=True)
 DATASET_CSV = ROOT_DIR / "dataset.csv"
 
-# Comprehensive WCO Harmonized System Knowledge Corpus
+# Comprehensive 8-Digit Indian ITC-HS / WCO Harmonized System Knowledge Corpus
 HS_CATALOG = [
-    ("0803.90", "Bananas, including plantains, fresh or dried", "Chapter 08: Edible fruit and nuts", [
+    ("0803.90.10", "Bananas, including plantains, fresh or dried", "Chapter 08: Edible fruit and nuts", [
         "fresh bananas", "bananas 2 kg", "yellow cavendish bananas", "organic fresh banana fruit"
     ]),
-    ("0808.10", "Apples, fresh", "Chapter 08: Edible fruit and nuts", [
+    ("0808.10.00", "Apples, fresh", "Chapter 08: Edible fruit and nuts", [
         "fresh apples", "apples 1 kg", "red gala apples", "fresh fruit apples"
     ]),
-    ("0401.20", "Milk and cream, not concentrated, fat content 1% to 6%", "Chapter 04: Dairy produce", [
+    ("0401.20.00", "Milk and cream, not concentrated, fat content 1% to 6%", "Chapter 04: Dairy produce", [
         "fresh milk", "whole liquid milk 1L", "pasteurized cow milk", "dairy milk carton"
     ]),
-    ("8403.90", "Parts of central heating boilers", "Chapter 84: Nuclear reactors, boilers, machinery", [
+    ("4820.10.20", "Notebooks, registers, account books, and writing pads of paper", "Chapter 48: Paper and paperboard articles", [
+        "notebook A5", "spiral notebook", "ruled paper notebook", "stationery notebook pad", "exercise notebook A5"
+    ]),
+    ("9608.10.19", "Ball point pens, gel pens, and writing pen sets", "Chapter 96: Miscellaneous manufactured articles", [
+        "pen set", "ball point pen", "writing pen set", "gel pen pack", "office ink pen"
+    ]),
+    ("8471.60.60", "Computer input units (wireless mouse, optical mouse, keyboard)", "Chapter 84: Nuclear reactors, boilers, machinery", [
+        "wireless mouse", "optical USB computer mouse", "bluetooth wireless mouse", "ergonomic wireless computer mouse", "USB mouse"
+    ]),
+    ("8403.90.00", "Parts of central heating boilers", "Chapter 84: Nuclear reactors, boilers, machinery", [
         "boiler repair service kit", "heating boiler maintenance kit", "central heating boiler parts",
         "boiler service kit and seal"
     ]),
-    ("8482.10", "Ball or roller bearings and component assemblies", "Chapter 84: Nuclear reactors, boilers, machinery", [
+    ("8482.10.90", "Ball or roller bearings and component assemblies", "Chapter 84: Nuclear reactors, boilers, machinery", [
         "ball bearing", "tapered roller bearing", "precision steel ball bearings", "cylindrical roller bearing",
         "stainless steel bearing assembly", "spherical roller bearings", "wheel hub bearing", "deep groove ball bearing",
         "industrial flanged bearing", "ceramic ball bearing kit", "SKF precision bearing"
     ]),
-    ("8481.20", "Valves for oleohydraulic or pneumatic transmissions", "Chapter 84: Nuclear reactors, boilers, machinery", [
+    ("8481.20.00", "Valves for oleohydraulic or pneumatic transmissions", "Chapter 84: Nuclear reactors, boilers, machinery", [
         "hydraulic control valve", "industrial hydraulic valve components", "pneumatic solenoid valve",
         "high pressure hydraulic relief valve", "proportional directional valve", "stainless check valve hydraulic",
         "brass pneumatic flow control valve", "hydraulic manifold valve block"
     ]),
-    ("8481.80", "Taps, cocks, valves and similar appliances for pipes and tanks", "Chapter 84: Nuclear reactors, boilers, machinery", [
+    ("8481.80.30", "Taps, cocks, valves and similar appliances for pipes and tanks", "Chapter 84: Nuclear reactors, boilers, machinery", [
         "stainless steel gate valve", "industrial butterfly valve", "flanged ball valve DN50",
         "brass globe valve", "pipeline isolation valve", "check valve cast iron",
         "boiler expansion valve", "heating system pressure relief expansion valve"
     ]),
-    ("8413.70", "Centrifugal pumps for liquids", "Chapter 84: Nuclear reactors, boilers, machinery", [
+    ("8413.70.99", "Centrifugal pumps for liquids", "Chapter 84: Nuclear reactors, boilers, machinery", [
         "centrifugal water pump", "industrial stainless steel centrifugal pump", "submersible borehole pump",
         "high pressure booster pump", "chemical transfer centrifugal pump", "multi-stage coolant pump"
     ]),
-    ("8466.93", "Parts and accessories for machine tools and CNC machining centers", "Chapter 84: Nuclear reactors, boilers, machinery", [
+    ("8466.93.90", "Parts and accessories for machine tools and CNC machining centers", "Chapter 84: Nuclear reactors, boilers, machinery", [
         "CNC milling spindle assembly", "machine tool chuck and collet", "precision CNC lathe spare parts",
         "machined aluminum fixture plate", "carbide tool holder", "industrial machining replacement parts"
     ]),
-    ("8471.30", "Portable automatic data processing machines (laptops, tablets)", "Chapter 84: Nuclear reactors, boilers, machinery", [
+    ("8471.30.10", "Portable automatic data processing machines (laptops, tablets)", "Chapter 84: Nuclear reactors, boilers, machinery", [
         "laptop computer notebook 15 inch", "rugged industrial tablet PC", "ultrabook workstation",
         "portable enterprise notebook computer", "touchscreen commercial tablet"
     ]),
-    ("8473.30", "Parts and accessories for computers and data processing machines", "Chapter 84: Nuclear reactors, boilers, machinery", [
+    ("8473.30.99", "Parts and accessories for computers and data processing machines", "Chapter 84: Nuclear reactors, boilers, machinery", [
         "computer server motherboard", "SSD solid state drive NVMe", "DDR5 RAM memory module",
         "laptop replacement LCD display assembly", "GPU graphics processing card", "server cooling fan module"
     ]),
-    ("8501.52", "AC electric motors, multi-phase, output 750W to 75kW", "Chapter 85: Electrical machinery and equipment", [
+    ("8501.52.90", "AC electric motors, multi-phase, output 750W to 75kW", "Chapter 85: Electrical machinery and equipment", [
         "three phase AC induction motor", "industrial electric servo motor 5kW", "brushless AC motor assembly",
         "variable frequency drive motor", "synchronous electric motor 15HP"
     ]),
-    ("8504.40", "Static converters, power supplies, inverters, and backup power units", "Chapter 85: Electrical machinery and equipment", [
+    ("8504.40.90", "Static converters, power supplies, inverters, and backup power units", "Chapter 85: Electrical machinery and equipment", [
         "switching power supply 24V DC", "solar string inverter 10kW", "uninterruptible power supply unit",
         "AC-DC power adapter charger", "industrial VFD frequency inverter", "EV fast charging rectifier module"
     ]),
-    ("8507.60", "Lithium-ion electric accumulators and battery packs", "Chapter 85: Electrical machinery and equipment", [
+    ("8507.60.00", "Lithium-ion electric accumulators and battery packs", "Chapter 85: Electrical machinery and equipment", [
         "lithium ion battery pack 48V", "rechargeable Li-ion cells 18650", "EV lithium battery module",
         "solar energy storage LiFePO4 battery", "portable lithium polymer power bank", "UN3480 lithium ion battery"
     ]),
-    ("8517.62", "Machines for reception, conversion and transmission of voice/data (routers, switches)", "Chapter 85: Electrical machinery and equipment", [
+    ("8517.62.90", "Machines for reception, conversion and transmission of voice/data (routers, switches)", "Chapter 85: Electrical machinery and equipment", [
         "enterprise ethernet network switch", "industrial Wi-Fi 6 wireless router", "5G cellular IoT gateway",
         "fiber optic network transceiver SFP", "VoIP conference unit", "managed gigabit PoE switch"
     ]),
-    ("8534.00", "Printed circuit boards (PCBs)", "Chapter 85: Electrical machinery and equipment", [
+    ("8534.00.00", "Printed circuit boards (PCBs)", "Chapter 85: Electrical machinery and equipment", [
         "multi-layer rigid printed circuit board", "bare FR4 PCB 6-layer", "flexible printed circuit FPC",
         "metal core aluminum PCB", "assembled bare circuit board"
     ]),
-    ("8541.43", "Photovoltaic cells assembled in modules or made up into panels", "Chapter 85: Electrical machinery and equipment", [
+    ("8541.43.00", "Photovoltaic cells assembled in modules or made up into panels", "Chapter 85: Electrical machinery and equipment", [
         "monocrystalline solar panel 450W", "photovoltaic PV solar module", "bifacial solar power panel",
         "polycrystalline solar array"
     ]),
-    ("8542.31", "Electronic integrated circuits: processors and controllers", "Chapter 85: Electrical machinery and equipment", [
+    ("8542.31.00", "Electronic integrated circuits: processors and controllers", "Chapter 85: Electrical machinery and equipment", [
         "microcontroller IC chip ARM", "electronic integrated circuit silicon die", "FPGA programmable logic chip",
         "digital signal processor DSP", "industrial SoC microprocessor", "ASIC integrated circuit"
     ]),
-    ("8544.42", "Electric conductors and insulated cables fitted with connectors", "Chapter 85: Electrical machinery and equipment", [
+    ("8544.42.90", "Electric conductors and insulated cables fitted with connectors", "Chapter 85: Electrical machinery and equipment", [
         "shielded ethernet patch cable RJ45", "automotive wiring harness with connectors",
-        "USB-C power data cable assembly", "industrial armored control cable with plug"
+        "USB-C cable", "USB-C power data cable assembly", "industrial armored control cable with plug"
     ]),
-    ("8525.89", "Digital cameras, CCTV security cameras, and video recorders", "Chapter 85: Electrical machinery and equipment", [
+    ("8525.89.00", "Digital cameras, CCTV security cameras, and video recorders", "Chapter 85: Electrical machinery and equipment", [
         "IP CCTV surveillance camera 4K", "industrial machine vision camera", "thermal imaging inspection camera",
         "wireless smart security camera"
     ]),
-    ("8708.29", "Parts and accessories of motor vehicle bodies", "Chapter 87: Vehicles other than railway", [
+    ("8708.29.00", "Parts and accessories of motor vehicle bodies", "Chapter 87: Vehicles other than railway", [
         "automotive bumper bracket assembly", "car door mirror housing", "aluminum vehicle hood panel",
         "truck cab fender reinforcement", "automobile grille trim"
     ]),
-    ("8708.30", "Brakes and servo-brakes and parts thereof for motor vehicles", "Chapter 87: Vehicles other than railway", [
+    ("8708.30.00", "Brakes and servo-brakes and parts thereof for motor vehicles", "Chapter 87: Vehicles other than railway", [
         "ceramic automotive brake pads", "ventilated cast iron brake rotor disc", "hydraulic brake caliper",
         "ABS anti-lock brake sensor assembly", "heavy truck drum brake shoe"
     ]),
-    ("8708.99", "Other motor vehicle parts and accessories (suspension, steering, chassis)", "Chapter 87: Vehicles other than railway", [
+    ("8708.99.00", "Other motor vehicle parts and accessories (suspension, steering, chassis)", "Chapter 87: Vehicles other than railway", [
         "automotive suspension control arm", "steering rack and pinion assembly", "shock absorber strut kit",
         "axle drive shaft CV joint", "radiator cooling fan shroud"
     ]),
-    ("9018.90", "Instruments and appliances used in medical, surgical, dental sciences", "Chapter 90: Optical, medical, measuring instruments", [
+    ("9018.90.99", "Instruments and appliances used in medical, surgical, dental sciences", "Chapter 90: Optical, medical, measuring instruments", [
         "stainless steel surgical forceps", "sterile medical diagnostic instrument", "laparoscopic surgical trocar",
         "digital patient pulse oximeter", "orthopedic surgical retractor", "veterinary surgical scalpel kit"
     ]),
-    ("9026.20", "Instruments for measuring or checking pressure (pressure gauges, transmitters)", "Chapter 90: Optical, medical, measuring instruments", [
+    ("9026.20.00", "Instruments for measuring or checking pressure (pressure gauges, transmitters)", "Chapter 90: Optical, medical, measuring instruments", [
         "digital differential pressure transmitter", "stainless steel glycerin pressure gauge",
         "industrial vacuum manometer", "hydraulic pressure transducer sensor"
     ]),
-    ("9031.80", "Measuring or checking instruments, appliances and machines (CMM, laser testers)", "Chapter 90: Optical, medical, measuring instruments", [
+    ("9031.80.00", "Measuring or checking instruments, appliances and machines (CMM, laser testers)", "Chapter 90: Optical, medical, measuring instruments", [
         "optical coordinate measuring machine", "laser alignment calibration tool", "ultrasonic thickness gauge",
         "automated PCB inspection optical tester", "digital torque calibration bench"
     ]),
-    ("3004.90", "Medicaments packaged in measured doses for retail sale", "Chapter 30: Pharmaceutical products", [
+    ("3004.90.99", "Medicaments packaged in measured doses for retail sale", "Chapter 30: Pharmaceutical products", [
         "pharmaceutical tablets blister pack", "sterile injectable saline vials", "antibiotic oral capsules",
         "antihistamine allergy tablets", "prescription cardiovascular medication"
     ]),
-    ("3304.99", "Beauty, make-up and skin care preparations", "Chapter 33: Essential oils and cosmetics", [
+    ("3304.99.90", "Beauty, make-up and skin care preparations", "Chapter 33: Essential oils and cosmetics", [
         "moisturizing facial serum cream", "vitamin C hyaluronic acid skincare lotion", "sunscreen SPF 50 cosmetic emulsion",
         "organic botanical body butter", "cosmetic anti-aging eye cream"
     ]),
-    ("2902.20", "Cyclic hydrocarbons and organic chemical solvents", "Chapter 29: Organic chemicals", [
+    ("2902.20.00", "Cyclic hydrocarbons and organic chemical solvents", "Chapter 29: Organic chemicals", [
         "analytical grade organic chemical solvent", "high purity benzene reagent", "industrial hydrocarbon intermediate",
         "laboratory organic chemical compound"
     ]),
-    ("3923.30", "Plastic carboys, bottles, flasks and similar packaging containers", "Chapter 39: Plastics and articles thereof", [
+    ("3923.30.90", "Plastic carboys, bottles, flasks and similar packaging containers", "Chapter 39: Plastics and articles thereof", [
         "HDPE plastic industrial bottles", "PET pharmaceutical packaging jars", "polypropylene chemical jerrycans",
         "blow molded plastic liquid containers"
     ]),
-    ("3926.90", "Other articles of plastics (gaskets, molded enclosures, clips)", "Chapter 39: Plastics and articles thereof", [
+    ("3926.90.99", "Other articles of plastics (gaskets, molded enclosures, clips)", "Chapter 39: Plastics and articles thereof", [
         "injection molded ABS plastic enclosure", "nylon cable ties and clips", "PTFE teflon machined spacer",
         "polycarbonate protective safety cover", "acrylic display stand"
     ]),
-    ("4016.93", "Gaskets, washers and other seals of vulcanized rubber", "Chapter 40: Rubber and articles thereof", [
+    ("4016.93.90", "Gaskets, washers and other seals of vulcanized rubber", "Chapter 40: Rubber and articles thereof", [
         "viton fluorocarbon rubber O-ring seals", "EPDM hydraulic flange gasket", "nitrile NBR oil shaft seal",
         "silicone rubber compression washer", "neoprene vibration isolator pad"
     ]),
-    ("4202.21", "Handbags and travel cases with outer surface of leather", "Chapter 42: Articles of leather", [
+    ("4202.21.90", "Handbags and travel cases with outer surface of leather", "Chapter 42: Articles of leather", [
         "genuine full grain leather handbag", "executive leather briefcase", "calfskin leather tote bag",
         "handcrafted leather messenger satchel", "leather travel duffle bag"
     ]),
-    ("4202.92", "Backpacks, luggage and cases with outer surface of textile/plastic sheeting", "Chapter 42: Articles of leather", [
+    ("4202.92.00", "Backpacks, luggage and cases with outer surface of textile/plastic sheeting", "Chapter 42: Articles of leather", [
         "waterproof nylon laptop backpack", "canvas travel rucksack", "polyester hard-shell carry-on suitcase",
         "padded nylon camera carrying bag"
     ]),
-    ("5208.11", "Woven fabrics of cotton, unbleached, plain weave", "Chapter 52: Cotton", [
+    ("5208.11.90", "Woven fabrics of cotton, unbleached, plain weave", "Chapter 52: Cotton", [
         "100 percent raw cotton woven fabric", "unbleached plain weave cotton textile roll",
         "greige cotton canvas cloth", "organic raw cotton muslin fabric"
     ]),
-    ("6109.10", "T-shirts, singlets and other vests, knitted or crocheted, of cotton", "Chapter 61: Articles of apparel, knitted", [
+    ("6109.10.00", "T-shirts, singlets and other vests, knitted or crocheted, of cotton", "Chapter 61: Articles of apparel, knitted", [
         "knitted cotton crew neck t-shirt", "combed organic cotton jersey tee", "men cotton athletic singlet",
         "printed cotton short sleeve t-shirts"
     ]),
-    ("6203.42", "Men's or boys' trousers, bib and brace overalls, breeches, of cotton", "Chapter 62: Articles of apparel, not knitted", [
+    ("6203.42.00", "Men's or boys' trousers, bib and brace overalls, breeches, of cotton", "Chapter 62: Articles of apparel, not knitted", [
         "men cotton denim jeans trousers", "woven cotton chino cargo pants", "cotton twill workwear trousers",
         "casual cotton khaki slacks"
     ]),
-    ("6403.99", "Footwear with outer soles of rubber/plastics and uppers of leather", "Chapter 64: Footwear", [
+    ("6403.99.90", "Footwear with outer soles of rubber/plastics and uppers of leather", "Chapter 64: Footwear", [
         "leather safety work boots steel toe", "men leather dress oxford shoes", "rubber sole leather casual sneakers",
         "genuine leather hiking boots"
     ]),
-    ("7318.15", "Threaded screws and bolts of iron or steel", "Chapter 73: Articles of iron or steel", [
+    ("7318.15.00", "Threaded screws and bolts of iron or steel", "Chapter 73: Articles of iron or steel", [
         "stainless steel hex head bolts M10", "galvanized structural anchor screws", "alloy steel socket cap screws",
         "zinc plated machine screws and fasteners"
     ]),
-    ("7326.90", "Other articles of iron or steel (brackets, stamped housings, enclosures)", "Chapter 73: Articles of iron or steel", [
+    ("7326.90.99", "Other articles of iron or steel (brackets, stamped housings, enclosures)", "Chapter 73: Articles of iron or steel", [
         "powder coated steel mounting bracket", "galvanized sheet metal cabinet", "forged steel lifting shackle",
         "stainless steel laser cut enclosure"
     ]),
-    ("7616.99", "Other articles of aluminum (extruded heatsinks, machined housings)", "Chapter 76: Aluminum and articles thereof", [
+    ("7616.99.90", "Other articles of aluminum (extruded heatsinks, machined housings)", "Chapter 76: Aluminum and articles thereof", [
         "anodized aluminum extruded heatsink", "CNC machined aluminum electronics enclosure",
         "cast aluminum industrial flange", "aluminum framing structural profile"
     ]),
-    ("8207.50", "Interchangeable tools for drilling, other than for rock drilling", "Chapter 82: Tools, implements, cutlery", [
+    ("8207.50.00", "Interchangeable tools for drilling, other than for rock drilling", "Chapter 82: Tools, implements, cutlery", [
         "tungsten carbide twist drill bits", "HSS cobalt metal drilling bit set", "CNC indexable carbide drill insert"
     ]),
-    ("0901.21", "Coffee, roasted, not decaffeinated", "Chapter 09: Coffee, tea, mate and spices", [
+    ("0901.21.10", "Coffee, roasted, not decaffeinated", "Chapter 09: Coffee, tea, mate and spices", [
         "roasted arabica whole coffee beans", "medium roast specialty ground coffee", "espresso roasted coffee bags"
     ]),
-    ("0902.30", "Black tea (fermented), in immediate packings <= 3 kg", "Chapter 09: Coffee, tea, mate and spices", [
+    ("0902.30.20", "Black tea (fermented), in immediate packings <= 3 kg", "Chapter 09: Coffee, tea, mate and spices", [
         "darjeeling black loose leaf tea", "assam orthodox black tea retail pack", "earl grey black tea bags"
     ]),
-    ("2106.90", "Food preparations not elsewhere specified (protein supplements, flavorings)", "Chapter 21: Miscellaneous edible preparations", [
+    ("2106.90.99", "Food preparations not elsewhere specified (protein supplements, flavorings)", "Chapter 21: Miscellaneous edible preparations", [
         "whey protein isolate nutrition powder", "natural food flavoring extract", "dietary herbal supplement capsules",
         "instant energy electrolyte beverage mix"
     ]),
-    ("9403.20", "Metal furniture (industrial racks, steel desks, cabinets)", "Chapter 94: Furniture; lighting", [
+    ("9403.20.90", "Metal furniture (industrial racks, steel desks, cabinets)", "Chapter 94: Furniture; lighting", [
         "heavy duty steel warehouse shelving rack", "stainless steel laboratory workbench", "metal office storage filing cabinet"
     ]),
-    ("9405.42", "Luminaires and lighting fittings using LED light sources", "Chapter 94: Furniture; lighting", [
+    ("9405.42.90", "Luminaires and lighting fittings using LED light sources", "Chapter 94: Furniture; lighting", [
         "commercial LED high bay warehouse light", "architectural LED panel luminaire", "waterproof IP66 LED street lamp"
     ]),
 ]

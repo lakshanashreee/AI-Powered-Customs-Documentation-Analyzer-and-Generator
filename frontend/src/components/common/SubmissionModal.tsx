@@ -1,5 +1,5 @@
 import React from 'react';
-import { CheckCircle2, ShieldCheck, Download, ExternalLink, ArrowRight, X } from 'lucide-react';
+import { CheckCircle2, ShieldCheck, ArrowRight, X } from 'lucide-react';
 import { useShipment } from '../../context/ShipmentContext';
 
 interface SubmissionModalProps {
@@ -89,27 +89,6 @@ export const SubmissionModal: React.FC<SubmissionModalProps> = ({ isOpen, onClos
 
         {/* Actions */}
         <div className="px-6 pb-8 space-y-3">
-          <div className="flex gap-3">
-            <button
-              onClick={() => {
-                alert('Downloading official Customs Submission Packet (PDF)...');
-              }}
-              className="flex-1 flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl border border-gray-300 text-xs font-semibold text-gray-700 hover:bg-gray-50 transition-colors"
-            >
-              <Download className="w-4 h-4 text-gray-500" />
-              Download Packet
-            </button>
-            <button
-              onClick={() => {
-                alert('Opening Customs Brokerage Electronic Entry Portal...');
-              }}
-              className="flex-1 flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl border border-gray-300 text-xs font-semibold text-gray-700 hover:bg-gray-50 transition-colors"
-            >
-              <ExternalLink className="w-4 h-4 text-gray-500" />
-              Track in Brokerage
-            </button>
-          </div>
-
           <button
             onClick={() => {
               onClose();

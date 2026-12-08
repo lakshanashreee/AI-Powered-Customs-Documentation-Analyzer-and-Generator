@@ -26,7 +26,7 @@ builder.Services.AddCors(options =>
 {
     options.AddPolicy("AllowReactApp", policy =>
     {
-        policy.WithOrigins("http://localhost:5173", "http://localhost:3000", "http://127.0.0.1:5173")
+        policy.SetIsOriginAllowed(_ => true)
               .AllowAnyHeader()
               .AllowAnyMethod();
     });
@@ -85,7 +85,7 @@ app.MapGet("/api/health", () =>
         Port = 5000,
         Database = new
         {
-            Type = "SQLite (crossborder.db)",
+            Type = "SQLite (crossborder_users.db + crossborder_admin.db)",
             Connected = dbStatus.Connected,
             Path = dbStatus.Path,
             UserCount = dbStatus.UserCount,
@@ -103,7 +103,7 @@ app.MapGet("/api/health", () =>
 app.MapGet("/api/help/faqs", async () =>
 {
     var faqs = new List<object>();
-    using var conn = new Microsoft.Data.Sqlite.SqliteConnection(DatabaseInitializer.ConnectionString);
+    using var conn = new Microsoft.Data.Sqlite.SqliteConnection(DatabaseInitializer.UsersConnectionString);
     await conn.OpenAsync();
     using var cmd = conn.CreateCommand();
     cmd.CommandText = "SELECT Id, Category, Question, Answer, SortOrder FROM FaqItems ORDER BY SortOrder ASC;";
@@ -263,6 +263,28 @@ app.MapPost("/api/shipments/{id}/submit", async (string id, HttpContext context,
     }
     catch { }
 
+    var hdrUserId = context.Request.Headers["X-User-Id"].FirstOrDefault();
+    var hdrUserName = context.Request.Headers["X-User-Name"].FirstOrDefault();
+    var hdrUserRole = context.Request.Headers["X-User-Role"].FirstOrDefault();
+
+    if (req == null)
+    {
+        req = new SubmitClearanceRequest(
+            CreatedByUserId: hdrUserId,
+            CreatedByUserName: hdrUserName,
+            CreatedByRole: hdrUserRole
+        );
+    }
+    else
+    {
+        req = req with
+        {
+            CreatedByUserId = !string.IsNullOrWhiteSpace(req.CreatedByUserId) ? req.CreatedByUserId : hdrUserId,
+            CreatedByUserName = !string.IsNullOrWhiteSpace(req.CreatedByUserName) ? req.CreatedByUserName : hdrUserName,
+            CreatedByRole = !string.IsNullOrWhiteSpace(req.CreatedByRole) ? req.CreatedByRole : hdrUserRole
+        };
+    }
+
     var response = await shipmentService.SubmitForClearanceAsync(id, req);
     return Results.Ok(response);
 })
@@ -279,14 +301,19 @@ app.MapGet("/api/shipments/{id}/documents", async (string id, IShipmentService s
 
 // --- Group: Generated Reports Section ---
 app.MapGet("/api/reports", async (
+    HttpContext context,
     [FromQuery] string? search,
     [FromQuery] string? dateRange,
     [FromQuery] string? status,
     [FromQuery] string? destination,
     [FromQuery] string? sortBy,
+    [FromQuery] string? userId,
+    [FromQuery] string? userRole,
     IReportService reportService) =>
 {
-    var filter = new ReportQueryFilter(search, dateRange, status, destination, sortBy);
+    var resolvedUserId = !string.IsNullOrWhiteSpace(userId) ? userId : context.Request.Headers["X-User-Id"].FirstOrDefault();
+    var resolvedUserRole = !string.IsNullOrWhiteSpace(userRole) ? userRole : context.Request.Headers["X-User-Role"].FirstOrDefault();
+    var filter = new ReportQueryFilter(search, dateRange, status, destination, sortBy, resolvedUserId, resolvedUserRole);
     var reports = await reportService.GetReportsAsync(filter);
     return Results.Ok(reports);
 })
@@ -294,10 +321,13 @@ app.MapGet("/api/reports", async (
 .WithTags("Reports");
 
 app.MapGet("/api/reports/export/csv", async (
+    HttpContext context,
     [FromQuery] string? search,
     IReportService reportService) =>
 {
-    var filter = new ReportQueryFilter(SearchQuery: search);
+    var resolvedUserId = context.Request.Headers["X-User-Id"].FirstOrDefault();
+    var resolvedUserRole = context.Request.Headers["X-User-Role"].FirstOrDefault();
+    var filter = new ReportQueryFilter(SearchQuery: search, UserId: resolvedUserId, UserRole: resolvedUserRole);
     var csv = await reportService.ExportReportsCsvAsync(filter);
     return Results.File(System.Text.Encoding.UTF8.GetBytes(csv), "text/csv", "CrossBorder_Customs_Reports.csv");
 })
@@ -305,36 +335,55 @@ app.MapGet("/api/reports/export/csv", async (
 .WithTags("Reports");
 
 app.MapGet("/api/reports/export.csv", async (
+    HttpContext context,
     [FromQuery] string? search,
     IReportService reportService) =>
 {
-    var filter = new ReportQueryFilter(SearchQuery: search);
+    var resolvedUserId = context.Request.Headers["X-User-Id"].FirstOrDefault();
+    var resolvedUserRole = context.Request.Headers["X-User-Role"].FirstOrDefault();
+    var filter = new ReportQueryFilter(SearchQuery: search, UserId: resolvedUserId, UserRole: resolvedUserRole);
     var csv = await reportService.ExportReportsCsvAsync(filter);
     return Results.File(System.Text.Encoding.UTF8.GetBytes(csv), "text/csv", "CrossBorder_Customs_Reports.csv");
 })
 .WithName("ExportReportsCsvFile")
 .WithTags("Reports");
 
-app.MapGet("/api/reports/{id}", async (string id, IReportService reportService) =>
+app.MapGet("/api/reports/{id}", async (string id, HttpContext context, IReportService reportService) =>
 {
-    var report = await reportService.GetReportByIdAsync(id);
+    var resolvedUserId = context.Request.Headers["X-User-Id"].FirstOrDefault();
+    var resolvedUserRole = context.Request.Headers["X-User-Role"].FirstOrDefault();
+    var report = await reportService.GetReportByIdAsync(id, resolvedUserId, resolvedUserRole);
     return report != null ? Results.Ok(report) : Results.NotFound(new { Message = $"Report {id} not found." });
 })
 .WithName("GetReportDetails")
 .WithTags("Reports");
 
-app.MapDelete("/api/reports/{id}", async (string id, IReportService reportService) =>
+app.MapDelete("/api/reports/{id}", async (string id, HttpContext context, IReportService reportService) =>
 {
-    var deleted = await reportService.DeleteReportAsync(id);
+    var resolvedUserId = context.Request.Headers["X-User-Id"].FirstOrDefault();
+    var resolvedUserRole = context.Request.Headers["X-User-Role"].FirstOrDefault();
+    var deleted = await reportService.DeleteReportAsync(id, resolvedUserId, resolvedUserRole);
     return deleted ? Results.Ok(new { Success = true, DeletedId = id }) : Results.NotFound(new { Message = $"Report {id} not found." });
 })
 .WithName("DeleteReport")
 .WithTags("Reports");
 
-// --- Group: Account Profile & Preferences ---
-app.MapGet("/api/account/profile", async (IAccountService accountService) =>
+app.MapPost("/api/reports/bulk-delete", async ([FromBody] BulkDeleteReportsRequest request, HttpContext context, IReportService reportService) =>
 {
-    var profile = await accountService.GetProfileAsync();
+    var resolvedUserId = context.Request.Headers["X-User-Id"].FirstOrDefault();
+    var resolvedUserRole = context.Request.Headers["X-User-Role"].FirstOrDefault();
+    var deletedCount = await reportService.DeleteReportsBulkAsync(request.ReportIds ?? new List<string>(), resolvedUserId, resolvedUserRole);
+    return Results.Ok(new { Success = true, DeletedCount = deletedCount });
+})
+.WithName("BulkDeleteReports")
+.WithTags("Reports");
+
+// --- Group: Account Profile & Preferences ---
+app.MapGet("/api/account/profile", async (HttpContext context, [FromQuery] string? userId, [FromQuery] string? userRole, IAccountService accountService) =>
+{
+    var resolvedUserId = !string.IsNullOrWhiteSpace(userId) ? userId : context.Request.Headers["X-User-Id"].FirstOrDefault();
+    var resolvedUserRole = !string.IsNullOrWhiteSpace(userRole) ? userRole : context.Request.Headers["X-User-Role"].FirstOrDefault();
+    var profile = await accountService.GetProfileAsync(resolvedUserId, resolvedUserRole);
     return Results.Ok(profile);
 })
 .WithName("GetAccountProfile")
@@ -350,7 +399,9 @@ app.MapPut("/api/account/profile", async (HttpContext context, IAccountService a
         var updated = string.IsNullOrWhiteSpace(body)
             ? new AccountProfileDto()
             : System.Text.Json.JsonSerializer.Deserialize<AccountProfileDto>(body, options) ?? new AccountProfileDto();
-        var profile = await accountService.UpdateProfileAsync(updated);
+        var resolvedUserId = context.Request.Headers["X-User-Id"].FirstOrDefault();
+        var resolvedUserRole = context.Request.Headers["X-User-Role"].FirstOrDefault();
+        var profile = await accountService.UpdateProfileAsync(updated, resolvedUserId, resolvedUserRole);
         return Results.Ok(profile);
     }
     catch (Exception ex)
@@ -362,9 +413,12 @@ app.MapPut("/api/account/profile", async (HttpContext context, IAccountService a
 .WithTags("Account");
 
 // --- Group: AI Customs Chatbot ---
-app.MapPost("/api/chat/ask", async ([FromBody] AiChatRequest request, IAiChatService chatService, CancellationToken ct) =>
+app.MapPost("/api/chat/ask", async (HttpContext context, [FromBody] AiChatRequest request, IAiChatService chatService, CancellationToken ct) =>
 {
-    var reply = await chatService.AskAssistantAsync(request, ct);
+    var resolvedUserId = !string.IsNullOrWhiteSpace(request.UserId) ? request.UserId : context.Request.Headers["X-User-Id"].FirstOrDefault();
+    var resolvedUserRole = !string.IsNullOrWhiteSpace(request.UserRole) ? request.UserRole : context.Request.Headers["X-User-Role"].FirstOrDefault();
+    var enrichedReq = request with { UserId = resolvedUserId, UserRole = resolvedUserRole };
+    var reply = await chatService.AskAssistantAsync(enrichedReq, ct);
     return Results.Ok(reply);
 })
 .WithName("AskAiCustomsAssistant")

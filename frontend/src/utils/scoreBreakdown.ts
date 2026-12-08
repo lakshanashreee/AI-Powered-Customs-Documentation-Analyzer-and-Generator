@@ -4,7 +4,7 @@ export interface ScoreDeductionItem {
   id: string;
   field: string;
   severity: 'critical' | 'warning';
-  status: 'open' | 'ignored';
+  status: 'open' | 'ignored' | 'needs_verification';
   points: number; // negative points deducted (e.g., -20, -6, -3)
   reason: string;
 }
@@ -53,7 +53,9 @@ export function computeScoreBreakdown(issues: ValidationIssue[]): ScoreBreakdown
   }
 
   const openCriticals = issues.filter((i) => i.severity === 'critical' && i.status === 'open');
-  const openWarnings = issues.filter((i) => i.severity === 'warning' && i.status === 'open');
+  const openWarnings = issues.filter(
+    (i) => i.severity === 'warning' && (i.status === 'open' || i.status === 'needs_verification')
+  );
   const ignoredIssues = issues.filter((i) => i.status === 'ignored');
   const resolvedCount = issues.filter(
     (i) => i.status === 'corrected' || i.status === 'updated' || i.status === 'added'
@@ -84,9 +86,14 @@ export function computeScoreBreakdown(issues: ValidationIssue[]): ScoreBreakdown
       id: i.id,
       field: i.displayName,
       severity: 'warning' as const,
-      status: 'open' as const,
+      status: (i.status === 'needs_verification' ? 'needs_verification' : 'open') as 'needs_verification' | 'open',
       points: -6,
-      reason: i.invoiceValue && i.invoiceValue !== '—' ? i.invoiceValue : i.title
+      reason:
+        i.status === 'needs_verification'
+          ? `AI HS applied (${i.enteredValue}) — Needs Manual Verification`
+          : i.invoiceValue && i.invoiceValue !== '—'
+          ? i.invoiceValue
+          : i.title
     })),
     ...ignoredIssues.map((i) => ({
       id: i.id,

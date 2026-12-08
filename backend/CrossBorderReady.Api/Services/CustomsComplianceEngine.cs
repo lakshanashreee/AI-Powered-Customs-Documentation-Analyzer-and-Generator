@@ -130,55 +130,12 @@ public class CustomsComplianceEngine : ICustomsRuleEngine
             }
         }
 
-        var (recCode, recDesc) = RecommendHsCode(itemDesc);
         string formattedMoney = FormatMoney(invoiceTotal, invoiceCurrency);
 
-        // -------------------------------------------------------------
-        // CHECK 1: Harmonized System (HS) Tariff Code (Advisory — Non-Blocking)
-        // -------------------------------------------------------------
-        if (string.IsNullOrWhiteSpace(currentHsCode) || currentHsCode.Equals("Missing", StringComparison.OrdinalIgnoreCase))
-        {
-            issues.Add(new ValidationIssueDto(
-                Id: "issue-1",
-                Field: "hs_code",
-                DisplayName: "HS code (Optional / Advisory)",
-                Severity: "warning",
-                InvoiceValue: "Not in document",
-                EnteredValue: "—",
-                Title: "HS code not listed in document",
-                Description: $"No HS tariff code was written on the uploaded document. Based on extracted item details, AI suggests {recCode} ({recDesc}).",
-                WhyItMatters: "Informational notice: for cross-border customs filings (ACE / CDS), assigning an HS code is recommended, though omitted in local/receipt invoices.",
-                CorrectionGuidance: $"Optionally accept recommended HS classification {recCode} ({recDesc}) or enter your own code.",
-                SuggestedCorrection: $"Add HS Code: {recCode} ({recDesc})",
-                SourceReference: $"{invoiceName} - Line items",
-                Status: "open",
-                IsBlocking: false,
-                BoxId: "box-hscode"
-            ));
-        }
-        else
-        {
-            issues.Add(new ValidationIssueDto(
-                Id: "issue-hs-pass",
-                Field: "hs_code",
-                DisplayName: "HS code",
-                Severity: "passed",
-                InvoiceValue: currentHsCode,
-                EnteredValue: currentHsCode,
-                Title: "HS code classified",
-                Description: $"Harmonized tariff classification {currentHsCode} verified against WCO schedule.",
-                WhyItMatters: "Valid HS code ensures accurate ad-valorem duty assessment and frictionless electronic declaration.",
-                CorrectionGuidance: "No correction needed.",
-                SuggestedCorrection: "Verified",
-                SourceReference: $"{invoiceName} - Line items table",
-                Status: "corrected",
-                IsBlocking: false,
-                BoxId: "box-hscode"
-            ));
-        }
+        // HS code check removed by design (most documents omit HS codes; evaluated on Value, Weight, Quantity, Seller, Buyer, and Corridor)
 
         // -------------------------------------------------------------
-        // CHECK 2: Declared Value Check (Uses Extracted Currency)
+        // CHECK 1: Declared Value Check (Uses Extracted Currency)
         // -------------------------------------------------------------
         if (invoiceTotal <= 0)
         {
@@ -515,40 +472,48 @@ public class CustomsComplianceEngine : ICustomsRuleEngine
     {
         var desc = (productDescription ?? "").ToLowerInvariant();
 
+        if (desc.Contains("mouse"))
+            return ("8471.60.60", "Computer input units (wireless/optical computer mouse)");
+        if (desc.Contains("cable") || desc.Contains("usb") || desc.Contains("wire"))
+            return ("8544.42.90", "Electric conductors and insulated cables fitted with connectors");
+        if (desc.Contains("notebook") || desc.Contains("diary") || desc.Contains("register"))
+            return ("4820.10.20", "Notebooks, registers, and writing pads of paper");
+        if (desc.Contains("pen"))
+            return ("9608.10.19", "Ball point pens, gel pens, and writing pen sets");
         if (desc.Contains("banana") || desc.Contains("plantain"))
-            return ("0803.90", "Bananas, including plantains, fresh or dried");
+            return ("0803.90.10", "Bananas, including plantains, fresh or dried");
         if (desc.Contains("apple"))
-            return ("0808.10", "Apples, fresh");
+            return ("0808.10.00", "Apples, fresh");
         if (desc.Contains("milk") || desc.Contains("dairy") || desc.Contains("cream"))
-            return ("0401.20", "Milk and cream, not concentrated");
+            return ("0401.20.00", "Milk and cream, not concentrated");
         if (desc.Contains("boiler") || desc.Contains("service kit"))
-            return ("8403.90", "Parts of central heating boilers");
+            return ("8403.90.00", "Parts of central heating boilers");
         if (desc.Contains("gauge") || desc.Contains("pressure"))
-            return ("9026.20", "Instruments for measuring or checking pressure");
+            return ("9026.20.00", "Instruments for measuring or checking pressure");
         if (desc.Contains("washer") || desc.Contains("gasket") || desc.Contains("seal"))
-            return ("4016.93", "Gaskets, washers and other seals of vulcanized rubber");
+            return ("4016.93.90", "Gaskets, washers and other seals of vulcanized rubber");
         if (desc.Contains("valve"))
-            return ("8481.80", "Taps, cocks, valves and similar appliances");
+            return ("8481.80.30", "Taps, cocks, valves and similar appliances");
         if (desc.Contains("bearing") || desc.Contains("roller") || desc.Contains("ball"))
-            return ("8482.10", "Ball or roller bearings and component assemblies");
+            return ("8482.10.90", "Ball or roller bearings and component assemblies");
         if (desc.Contains("leather") || desc.Contains("bag") || desc.Contains("wallet") || desc.Contains("case"))
-            return ("4202.21", "Handbags and travel goods with outer surface of leather");
+            return ("4202.21.90", "Handbags and travel goods with outer surface of leather");
         if (desc.Contains("cotton") || desc.Contains("textile") || desc.Contains("apparel") || desc.Contains("cloth") || desc.Contains("woven") || desc.Contains("garment"))
-            return ("5208.11", "Woven fabrics of cotton, unbleached or dyed");
+            return ("5208.11.90", "Woven fabrics of cotton, unbleached or dyed");
         if (desc.Contains("machin") || desc.Contains("part") || desc.Contains("tool") || desc.Contains("gear") || desc.Contains("pump"))
-            return ("8466.93", "Parts and accessories for machine tools and mechanical apparatus");
+            return ("8466.93.90", "Parts and accessories for machine tools and mechanical apparatus");
         if (desc.Contains("electron") || desc.Contains("sensor") || desc.Contains("circuit") || desc.Contains("micro") || desc.Contains("chip") || desc.Contains("semiconductor"))
-            return ("8542.31", "Electronic integrated circuits and microassemblies");
+            return ("8542.31.00", "Electronic integrated circuits and microassemblies");
         if (desc.Contains("auto") || desc.Contains("vehicle") || desc.Contains("brake") || desc.Contains("car") || desc.Contains("motor"))
-            return ("8708.29", "Parts and accessories of motor vehicles and automotive bodies");
+            return ("8708.29.00", "Parts and accessories of motor vehicles and automotive bodies");
         if (desc.Contains("medical") || desc.Contains("surgical") || desc.Contains("dental") || desc.Contains("health") || desc.Contains("instrument"))
-            return ("9018.90", "Instruments and appliances used in medical or surgical sciences");
+            return ("9018.90.99", "Instruments and appliances used in medical or surgical sciences");
         if (desc.Contains("chemical") || desc.Contains("compound") || desc.Contains("reagent"))
-            return ("2902.20", "Organic chemical preparations and cyclic hydrocarbons");
+            return ("2902.20.00", "Organic chemical preparations and cyclic hydrocarbons");
         if (desc.Contains("food") || desc.Contains("coffee") || desc.Contains("tea") || desc.Contains("spice"))
-            return ("2106.90", "Food preparations not elsewhere specified or included");
+            return ("2106.90.99", "Food preparations not elsewhere specified or included");
 
-        return ("8482.10", "Industrial mechanical assemblies and components");
+        return ("8482.10.90", "Industrial mechanical assemblies and components");
     }
 
     private static string FormatMoney(decimal amount, string currency)

@@ -1,4 +1,4 @@
-﻿import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect } from 'react';
 import { X, Sparkles, AlertCircle } from 'lucide-react';
 import { ValidationIssue } from '../../types';
 
@@ -97,7 +97,7 @@ export const ManualEditModal: React.FC<ManualEditModalProps> = ({
                 <button
                   type="button"
                   onClick={() => {
-                    const match = issue.suggestedCorrection.match(/[\d.,$]+|\b\d{4}\.\d{2}\b/);
+                    const match = issue.suggestedCorrection.match(/\b\d{4}\.\d{2}(?:\.\d{2,4})?\b|[\d.,$]+/);
                     if (match) setValue(match[0]);
                     else setValue(issue.suggestedCorrection);
                   }}

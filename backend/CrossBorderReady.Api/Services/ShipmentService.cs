@@ -111,12 +111,7 @@ public class ShipmentService : IShipmentService
                 var current = issueList[issueIndex];
                 
                 string resolvedValue = current.InvoiceValue;
-                if (current.Field == "hs_code")
-                {
-                    var match = System.Text.RegularExpressions.Regex.Match(current.SuggestedCorrection, @"\b\d{4}\.\d{2}\b");
-                    resolvedValue = match.Success ? match.Value : "8482.10";
-                }
-                else if (resolvedValue == "Missing" || string.IsNullOrWhiteSpace(resolvedValue) || resolvedValue.Contains("Missing"))
+                if (resolvedValue == "Missing" || string.IsNullOrWhiteSpace(resolvedValue) || resolvedValue.Contains("Missing"))
                 {
                     if (current.Field == "declared_value") resolvedValue = "$1,500.00 USD";
                     else if (current.Field == "gross_weight") resolvedValue = "142.5 kg";
@@ -133,13 +128,7 @@ public class ShipmentService : IShipmentService
                 // Update shipment details dynamically with the resolved value
                 if (_shipments.TryGetValue(shipmentNumber, out var ship))
                 {
-                    if (current.Field == "hs_code")
-                    {
-                        var customData = ship.AdditionalCustomsData ?? new Dictionary<string, string>();
-                        customData["hs_code"] = resolvedValue;
-                        _shipments[shipmentNumber] = ship with { AdditionalCustomsData = customData };
-                    }
-                    else if (current.Field == "declared_value")
+                    if (current.Field == "declared_value")
                     {
                         var cleanVal = System.Text.RegularExpressions.Regex.Replace(resolvedValue, @"[^\d.]", "");
                         if (decimal.TryParse(cleanVal, out var val))
@@ -217,12 +206,6 @@ public class ShipmentService : IShipmentService
                         _shipments[shipmentNumber] = ship with { TotalWeight = gw };
                     else if (current.Field == "quantity" && decimal.TryParse(System.Text.RegularExpressions.Regex.Replace(newValue, @"[^\d]", ""), out var q))
                         _shipments[shipmentNumber] = ship with { Quantity = q };
-                    else if (current.Field == "hs_code")
-                    {
-                        var customData = ship.AdditionalCustomsData ?? new Dictionary<string, string>();
-                        customData["hs_code"] = newValue;
-                        _shipments[shipmentNumber] = ship with { AdditionalCustomsData = customData };
-                    }
                 }
 
                 var trail = _auditTrails.GetOrAdd(shipmentNumber, _ => new List<AuditRecordDto>());
@@ -285,7 +268,7 @@ public class ShipmentService : IShipmentService
     private static int ComputeReadinessScore(List<ValidationIssueDto> issueList)
     {
         int critical = issueList.Count(i => i.Severity == "critical" && i.Status == "open");
-        int warnings = issueList.Count(i => i.Severity == "warning" && i.Status == "open");
+        int warnings = issueList.Count(i => i.Severity == "warning" && (i.Status == "open" || i.Status == "needs_verification"));
         int ignored = issueList.Count(i => i.Status == "ignored");
         int score = 100 - (critical * 20) - (warnings * 6) - (ignored * 3);
         return Math.Clamp(score, 10, 100);
@@ -297,20 +280,21 @@ public class ShipmentService : IShipmentService
         issueList ??= new List<ValidationIssueDto>();
 
         int critical = issueList.Count(i => i.Severity == "critical" && i.Status == "open");
-        int warnings = issueList.Count(i => i.Severity == "warning" && i.Status == "open");
+        int warnings = issueList.Count(i => i.Severity == "warning" && (i.Status == "open" || i.Status == "needs_verification"));
         int passed = issueList.Count(i => i.Severity == "passed" || i.Status == "corrected" || i.Status == "updated" || i.Status == "added");
 
         int score = ComputeReadinessScore(issueList);
 
-        var hsIssue = issueList.FirstOrDefault(i => i.Field == "hs_code");
-        string currentCode = hsIssue?.EnteredValue ?? "8482.10";
-        if (currentCode == "—" || currentCode == "Missing" || currentCode == "Not in document") currentCode = "8482.10";
+        var valIssue = issueList.FirstOrDefault(i => i.Field == "declared_value");
+        string currentCode = "N/A";
 
         var deductionParts = new List<string>();
         foreach (var iss in issueList)
         {
             if (iss.Severity == "critical" && iss.Status == "open")
                 deductionParts.Add($"{iss.DisplayName} (-20 pts)");
+            else if (iss.Severity == "warning" && iss.Status == "needs_verification")
+                deductionParts.Add($"{iss.DisplayName} (needs manual verification, -6 pts)");
             else if (iss.Severity == "warning" && iss.Status == "open")
                 deductionParts.Add($"{iss.DisplayName} (-6 pts)");
             else if (iss.Status == "ignored")
@@ -332,7 +316,7 @@ public class ShipmentService : IShipmentService
                 scoreReasonNote,
                 critical == 0 ? "All mandatory customs checks cleared. Ready for report & submission." : "Mandatory critical issues remain open."
             },
-            RecommendedHsCode: new RecommendedHsCodeDto(currentCode, 0.98, "Verified Tariff Classification", $"Chapter {currentCode[..Math.Min(2, currentCode.Length)]}"),
+            RecommendedHsCode: new RecommendedHsCodeDto(currentCode, 0.0, "HS code validation disabled", "N/A"),
             AnalyzedAt: DateTime.Now
         );
 
@@ -398,7 +382,7 @@ public class ShipmentService : IShipmentService
         _issues.TryGetValue(shipmentNumber, out var serverIssues);
         var issueList = (request?.Issues != null && request.Issues.Count > 0) ? request.Issues : serverIssues;
         int remainingCritical = request?.CriticalIssues ?? (issueList?.Count(i => i.Severity == "critical" && i.Status == "open") ?? 0);
-        int remainingWarnings = request?.Warnings ?? (issueList?.Count(i => i.Severity == "warning" && i.Status == "open") ?? 0);
+        int remainingWarnings = request?.Warnings ?? (issueList?.Count(i => i.Severity == "warning" && (i.Status == "open" || i.Status == "needs_verification")) ?? 0);
         int passedChecks = request?.PassedChecks ?? (issueList?.Count(i => i.Severity == "passed" || i.Status == "corrected" || i.Status == "updated" || i.Status == "added") ?? 0);
 
         string status = remainingCritical > 0 ? "Failed" : (remainingWarnings > 0 ? "Needs Review" : "Passed");
@@ -411,7 +395,7 @@ public class ShipmentService : IShipmentService
             {
                 string tag = iss.Status == "open"
                     ? $"[UNRESOLVED {iss.Severity.ToUpperInvariant()}]"
-                    : $"[{iss.Status.ToUpperInvariant()}]";
+                    : (iss.Status == "needs_verification" ? "[NEEDS MANUAL VERIFICATION]" : $"[{iss.Status.ToUpperInvariant()}]");
                 detectedIssues.Add($"{tag} {iss.DisplayName}: Invoice='{iss.InvoiceValue}' | Final='{iss.EnteredValue}'");
             }
         }
@@ -426,10 +410,12 @@ public class ShipmentService : IShipmentService
         if (!suggestedCorrections.Any(s => s.StartsWith("Score breakdown:", StringComparison.OrdinalIgnoreCase)) && issueList != null)
         {
             var submitDeductions = issueList
-                .Where(i => (i.Severity == "critical" && i.Status == "open") || (i.Severity == "warning" && i.Status == "open") || i.Status == "ignored")
+                .Where(i => (i.Severity == "critical" && i.Status == "open") || (i.Severity == "warning" && (i.Status == "open" || i.Status == "needs_verification")) || i.Status == "ignored")
                 .Select(i => i.Severity == "critical" && i.Status == "open"
                     ? $"{i.DisplayName} (-20 pts)"
-                    : (i.Status == "ignored" ? $"{i.DisplayName} (ignored, -3 pts)" : $"{i.DisplayName} (-6 pts)"))
+                    : (i.Status == "needs_verification"
+                        ? $"{i.DisplayName} (needs manual verification, -6 pts)"
+                        : (i.Status == "ignored" ? $"{i.DisplayName} (ignored, -3 pts)" : $"{i.DisplayName} (-6 pts)")))
                 .ToList();
             string reasonLine = submitDeductions.Count > 0
                 ? $"Score breakdown: {finalScore}/100 = 100 base - {100 - finalScore} pts deducted for: {string.Join(", ", submitDeductions)}."
@@ -468,7 +454,10 @@ public class ShipmentService : IShipmentService
             DetectedIssues: detectedIssues,
             SuggestedCorrections: suggestedCorrections,
             AuditRecords: auditList,
-            SubmissionReference: subRef
+            SubmissionReference: subRef,
+            CreatedByUserId: request?.CreatedByUserId ?? "",
+            CreatedByUserName: request?.CreatedByUserName ?? "",
+            CreatedByRole: request?.CreatedByRole ?? ""
         );
 
         await _reportService.AddReportAsync(newReport);
@@ -504,11 +493,11 @@ public class ShipmentService : IShipmentService
         return Task.FromResult(ocr);
     }
 
-    public async Task<(int InvoicesChecked, int ErrorsFixed, int ReportsSubmitted)> GetActivityStatsAsync()
+    public async Task<(int InvoicesChecked, int ErrorsFixed, int ReportsSubmitted)> GetActivityStatsAsync(string? userId = null, string? userRole = null)
     {
         int docsCount = _documents.Values.Sum(d => d.Count);
         int fixedCount = _auditTrails.Values.Sum(a => a.Count(x => x.Status == "Corrected" || x.Status == "Added" || x.Status == "Updated"));
-        var reports = await _reportService.GetReportsAsync(new ReportQueryFilter());
+        var reports = await _reportService.GetReportsAsync(new ReportQueryFilter(UserId: userId, UserRole: userRole));
         int reportsCount = reports.TotalCount;
         return (docsCount, fixedCount, reportsCount);
     }

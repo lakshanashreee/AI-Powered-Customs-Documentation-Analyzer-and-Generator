@@ -1,9 +1,9 @@
 {
-  "trained_at": "2026-12-03T19:06:36.830804+00:00",
+  "trained_at": "2026-12-07T06:27:41.804714+00:00",
   "hs_classifier": {
     "algorithm": "FeatureUnion(Word+Char TF-IDF) + Calibrated LinearSVC",
-    "training_samples": 2240,
-    "hs_classes_covered": 47,
+    "training_samples": 2376,
+    "hs_classes_covered": 50,
     "cv_5fold_accuracy": 1.0
   },
   "clearance_risk_model": {

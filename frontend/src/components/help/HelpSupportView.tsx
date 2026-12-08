@@ -11,6 +11,7 @@ import {
 import { ApiService } from '../../services/api';
 import { useShipment } from '../../context/ShipmentContext';
 import { FormattedChatMessage } from '../../utils/formatChatMessage';
+import { computeScoreBreakdown } from '../../utils/scoreBreakdown';
 
 interface FaqItem {
   id: string;
@@ -25,14 +26,14 @@ const FAQS: FaqItem[] = [
     category: 'Getting Started',
     question: 'How do I get started with CrossBorder Ready?',
     answer:
-      'To get started, click "New Shipment Check" on the Shipments page. Upload your commercial invoice (PDF, JPG, or PNG), fill in your shipment particulars such as quantity, weight, and destination country, and click "Run AI Validation" to automatically analyze for customs compliance discrepancies.'
+      'To get started, click "New Shipment Check" on the Shipments page. Upload your commercial invoice (JPG or PNG), fill in your shipment particulars such as quantity, weight, and destination country, and click "Run AI Validation" to automatically analyze for customs compliance discrepancies.'
   },
   {
     id: 'faq-2',
     category: 'Document Uploads',
     question: 'Which file formats are supported?',
     answer:
-      'CrossBorder Ready supports commercial invoices, packing lists, and bills of lading in PDF, JPG, and PNG formats up to 25 MB per file. The embedded PaddleOCR engine extracts high-density tabular line items and metadata automatically.'
+      'CrossBorder Ready supports commercial invoices, packing lists, and bills of lading in standard image formats (JPG, PNG, WEBP) up to 25 MB per file. The embedded AI extraction engine parses tabular line items and metadata automatically.'
   },
   {
     id: 'faq-3',
@@ -46,7 +47,7 @@ const FAQS: FaqItem[] = [
     category: 'AI Validation',
     question: 'Why was my invoice flagged?',
     answer:
-      'An invoice may be flagged when required information is missing or doesn\'t match your shipment details. Common reasons include missing HS codes, declared values differing from the commercial invoice total, or weight/quantity discrepancies between entered data and document line items.'
+      'An invoice may be flagged when information is missing or differs from extracted line items. Common notices include missing Seller or Buyer names, unspecified Origin/Destination places, or weight/quantity discrepancies.'
   },
   {
     id: 'faq-5',
@@ -74,7 +75,7 @@ const FAQS: FaqItem[] = [
     category: 'Troubleshooting',
     question: 'What happens if required fields are missing?',
     answer:
-      'If critical fields like Harmonized System (HS) codes or declared total values are missing, submission will be blocked with a red "Critical" badge until the details are either entered manually or confirmed through supplier documentation.'
+      'Mandatory critical issues must be resolved in Step 3 before submitting. Optional notices (such as missing Seller, Buyer, or Source & Destination on local receipts) are documented in the report without blocking submission.'
   }
 ];
 
@@ -165,10 +166,11 @@ export const HelpSupportView: React.FC = () => {
       const extractedSummary = lastExtractedFields?.allFields
         ? Object.entries(lastExtractedFields.allFields).slice(0, 20).map(([k, v]) => `${k}=${v}`).join(', ')
         : 'None uploaded yet';
+      const scoreBreakdown = computeScoreBreakdown(issues);
       const reportsSummary = reports.length > 0
         ? reports.slice(0, 10).map((r) => `${r.reportId} (${r.invoiceName}, ${r.status}, ${r.readinessScore}/100)`).join(' | ')
         : 'None';
-      const context = `Helpline Context: Shipment #${shipmentDetails.shipmentNumber}; Stored Invoice Name: ${customInvoiceName || documents[0]?.fileName || 'None'}; Seller: ${shipmentDetails.seller || 'Not listed'}; Buyer: ${shipmentDetails.buyer || 'Not listed'}; Cargo: "${shipmentDetails.productDescription || 'Not listed'}"; Value: ${shipmentDetails.declaredValue || 0} ${shipmentDetails.currency || ''}; Weight: ${shipmentDetails.totalWeight || 0} kg; Readiness: ${readinessScore}/100; Fixed: ${fixedIssues || 'None'}; Audit: ${auditRecords.map((a) => `${a.field}=${a.corrected}`).join(', ') || 'None'}; Docs: ${documents.map((d) => d.fileName).join(', ') || 'None'}; Extracted Fields: ${extractedSummary}; Open Discrepancies: ${openIssues || 'None'}; Reports (${reports.length}): ${reportsSummary}.`;
+      const context = `Helpline Context: Active View=help; Shipment #${shipmentDetails.shipmentNumber}; Stored Invoice Name: ${customInvoiceName || documents[0]?.fileName || 'None'}; Seller: ${shipmentDetails.seller || 'Not listed'}; Buyer: ${shipmentDetails.buyer || 'Not listed'}; Cargo: "${shipmentDetails.productDescription || 'Not listed'}"; Value: ${shipmentDetails.declaredValue || 0} ${shipmentDetails.currency || ''}; Weight: ${shipmentDetails.totalWeight || 0} kg; Readiness: ${readinessScore}/100 (${scoreBreakdown.formulaText}); Score Deductions: ${scoreBreakdown.deductions.map((d) => `${d.field} (${d.points} pts: ${d.reason})`).join('; ') || 'None'}; Fixed: ${fixedIssues || 'None'}; Audit: ${auditRecords.map((a) => `${a.field} [${a.status}]=${a.corrected}`).join(', ') || 'None'}; Docs: ${documents.map((d) => d.fileName).join(', ') || 'None'}; Extracted Fields: ${extractedSummary}; Open Discrepancies: ${openIssues || 'None'}; Reports (${reports.length}): ${reportsSummary}.`;
       const history = messages.slice(-6).map((m) => ({ sender: m.sender, content: m.text }));
 
       const res = await ApiService.askAiAssistant(text, context, history, 'helpline');
@@ -367,28 +369,28 @@ export const HelpSupportView: React.FC = () => {
             </span>
             <div className="flex flex-wrap gap-2">
               <button
+                onClick={() => handleSendMessage('How do I use the dashboard and generated reports?')}
+                className="text-[11px] font-semibold text-gray-700 bg-white border border-gray-300 hover:border-cb-gold hover:bg-amber-50/50 px-2.5 py-1 rounded-lg transition-colors"
+              >
+                Dashboard & Reports guide
+              </button>
+              <button
                 onClick={() => handleSendMessage('What are the issues in the recent report?')}
                 className="text-[11px] font-semibold text-gray-700 bg-white border border-gray-300 hover:border-cb-gold hover:bg-amber-50/50 px-2.5 py-1 rounded-lg transition-colors"
               >
                 Recent report issues
               </button>
               <button
-                onClick={() => handleSendMessage('List all saved reports')}
+                onClick={() => handleSendMessage('Why does my score deduct points?')}
                 className="text-[11px] font-semibold text-gray-700 bg-white border border-gray-300 hover:border-cb-gold hover:bg-amber-50/50 px-2.5 py-1 rounded-lg transition-colors"
               >
-                List saved reports
+                Score breakdown rules
               </button>
               <button
-                onClick={() => handleSendMessage('How do I fix missing fields?')}
+                onClick={() => handleSendMessage('Difference between Bill of Lading and Air Waybill?')}
                 className="text-[11px] font-semibold text-gray-700 bg-white border border-gray-300 hover:border-cb-gold hover:bg-amber-50/50 px-2.5 py-1 rounded-lg transition-colors"
               >
-                How do I fix missing fields?
-              </button>
-              <button
-                onClick={() => handleSendMessage('Which files can I upload?')}
-                className="text-[11px] font-semibold text-gray-700 bg-white border border-gray-300 hover:border-cb-gold hover:bg-amber-50/50 px-2.5 py-1 rounded-lg transition-colors"
-              >
-                Which files can I upload?
+                Bill of Lading vs AWB
               </button>
             </div>
           </div>

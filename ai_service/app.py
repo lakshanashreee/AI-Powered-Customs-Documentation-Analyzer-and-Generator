@@ -190,13 +190,15 @@ async def call_qwen_chat(
     timeout_sec: float = 25.0,
     num_predict: int = 650,
     temperature: float = 0.2,
+    model_name: Optional[str] = None,
 ) -> Optional[str]:
+    target_model = model_name or QWEN_MODEL
     try:
         async with httpx.AsyncClient(timeout=timeout_sec, trust_env=False) as client:
             resp = await client.post(
                 f"{OLLAMA_URL}/api/chat",
                 json={
-                    "model": QWEN_MODEL,
+                    "model": target_model,
                     "messages": messages,
                     "stream": False,
                     "keep_alive": "30m",
@@ -214,13 +216,15 @@ async def call_qwen_chat(
                     return content.strip()
     except Exception:
         pass
+    if target_model != QWEN_MODEL:
+        return await call_qwen_chat(messages, timeout_sec=timeout_sec, num_predict=num_predict, temperature=temperature, model_name=QWEN_MODEL)
     return None
 
 
 def predict_hs_code_ml(description: str) -> Tuple[str, float, str, str, List[Dict[str, Any]]]:
     if not hs_artifact or not description or not description.strip():
         return (
-            "8482.10",
+            "8482.10.90",
             0.55,
             "Industrial mechanical assemblies and components",
             "Chapter 84: Nuclear reactors, boilers, machinery",
@@ -1246,9 +1250,9 @@ async def analyze_compliance(req: AnalyzeRequest):
             if k.lower().startswith("product_"):
                 items.append({"description": all_fields[k], "totalPrice": 0, "currency": currency})
 
-    # 1. Per-product & primary Trained ML HS Classification
+    # 1. Per-product grounded summary (using actual extracted items, quantities, rates & currencies — HS code omitted by design)
     rec_code, hs_conf, rec_desc, rec_chapter, _ = predict_hs_code_ml(desc)
-    per_product_hs: List[str] = []
+    per_product_summary: List[str] = []
     products_sum = 0.0
     for idx_i, p in enumerate(items, start=1):
         p_desc = str(p.get("description") or "").strip()
@@ -1256,11 +1260,10 @@ async def analyze_compliance(req: AnalyzeRequest):
         p_curr = str(p.get("currency") or currency)
         products_sum += p_amt
         if p_desc:
-            pc, pconf, pdesc_hs, _, _ = predict_hs_code_ml(p_desc)
             q_info = f"Qty={p.get('quantityText')}" if p.get("quantityText") else ""
             r_info = f"Rate={p.get('rate')}" if p.get("rate") else ""
             detail = ", ".join(x for x in [q_info, r_info, format_money(p_amt, p_curr)] if x)
-            per_product_hs.append(f"Product {idx_i}: '{p_desc}' ({detail}) -> ML HS {pc} ({pdesc_hs}, {round(pconf*100,1)}%)")
+            per_product_summary.append(f"Product {idx_i}: '{p_desc}' ({detail})")
 
     # 2. Trained ML Risk Engine
     ml_risk = predict_clearance_risk_ml(
@@ -1275,46 +1278,9 @@ async def analyze_compliance(req: AnalyzeRequest):
         description=desc,
     )
 
-    # 3. Non-Blocking Schema-less Analysis Issues (Point out omissions as advisory notices, NEVER hard-block!)
+    # 3. Non-Blocking Schema-less Analysis Issues (Focus on Value, Seller, Buyer, Locations, Products — NO HS code penalty)
     issues: List[Dict[str, Any]] = []
     money_str = format_money(declared_val, currency)
-
-    if not hs_code:
-        issues.append({
-            "id": "issue-1",
-            "field": "hs_code",
-            "displayName": "HS code (Advisory)",
-            "severity": "warning",
-            "invoiceValue": "Not in document",
-            "enteredValue": "—",
-            "title": "HS tariff code not listed in document",
-            "description": f"No HS code was printed on the uploaded file. Trained WCO classifier suggests {rec_code} ({rec_desc}) [{round(hs_conf*100,1)}% confidence].",
-            "whyItMatters": "Advisory notice: local receipts/job sheets omit HS codes; only needed if filing international export customs.",
-            "correctionGuidance": f"Optionally click 'Accept fix' to apply {rec_code} ({rec_desc}) or leave as-is.",
-            "suggestedCorrection": f"Add HS Code: {rec_code} ({rec_desc})",
-            "sourceReference": f"{inv_no} - Line items",
-            "status": "open",
-            "isBlocking": False,
-            "boxId": "box-hscode",
-        })
-    else:
-        issues.append({
-            "id": "issue-hs-pass",
-            "field": "hs_code",
-            "displayName": "HS code",
-            "severity": "passed",
-            "invoiceValue": hs_code,
-            "enteredValue": hs_code,
-            "title": "HS code classified",
-            "description": f"HS code {hs_code} extracted and verified.",
-            "whyItMatters": "Tariff schedule classification preserved from document.",
-            "correctionGuidance": "No action needed.",
-            "suggestedCorrection": "Verified",
-            "sourceReference": f"{inv_no} - Line items",
-            "status": "corrected",
-            "isBlocking": False,
-            "boxId": "box-hscode",
-        })
 
     if declared_val > 0:
         math_note = ""
@@ -1472,7 +1438,7 @@ async def analyze_compliance(req: AnalyzeRequest):
             "invoiceValue": f"{len(items)} items extracted",
             "enteredValue": f"{len(items)} items",
             "title": f"{len(items)} line items analyzed",
-            "description": " | ".join(per_product_hs[:5]) if per_product_hs else f"Extracted {len(items)} items.",
+            "description": " | ".join(per_product_summary[:5]) if per_product_summary else f"Extracted {len(items)} items.",
             "whyItMatters": "Every product extracted individually with its amount and native currency.",
             "correctionGuidance": "No action required.",
             "suggestedCorrection": "Verified",
@@ -1482,9 +1448,9 @@ async def analyze_compliance(req: AnalyzeRequest):
         })
 
     crit_count = sum(1 for i in issues if i["severity"] == "critical" and i["status"] == "open")
-    warn_count = sum(1 for i in issues if i["severity"] == "warning" and i["status"] == "open")
+    warn_count = sum(1 for i in issues if i["severity"] == "warning" and i["status"] in {"open", "needs_verification"})
     ignored_count = sum(1 for i in issues if i["status"] == "ignored")
-    pass_count = sum(1 for i in issues if i["severity"] == "passed" or i["status"] in {"corrected", "updated", "added"})
+    pass_count = sum(1 for i in issues if i["severity"] == "passed" or i["status"] in {"corrected", "updated", "added", "verified"})
 
     # Proportional readiness score aligned identically across Python, .NET, and UI
     score = 100 - (crit_count * 20) - (warn_count * 6) - (ignored_count * 3)
@@ -1494,8 +1460,9 @@ async def analyze_compliance(req: AnalyzeRequest):
     for iss in issues:
         if iss["severity"] == "critical" and iss["status"] == "open":
             deduction_parts.append(f"{iss['displayName']} (-20 pts)")
-        elif iss["severity"] == "warning" and iss["status"] == "open":
-            deduction_parts.append(f"{iss['displayName']} (-6 pts)")
+        elif iss["severity"] == "warning" and iss["status"] in {"open", "needs_verification"}:
+            label_tag = "needs manual verification, -6 pts" if iss["status"] == "needs_verification" else "-6 pts"
+            deduction_parts.append(f"{iss['displayName']} ({label_tag})")
         elif iss["status"] == "ignored":
             deduction_parts.append(f"{iss['displayName']} (ignored, -3 pts)")
 
@@ -1506,10 +1473,10 @@ async def analyze_compliance(req: AnalyzeRequest):
     )
 
     ai_notes = [score_reason_note]
-    if per_product_hs:
-        ai_notes.extend(per_product_hs)
+    if per_product_summary:
+        ai_notes.extend(per_product_summary)
     else:
-        ai_notes.append(f"Trained ML HS Classifier mapped '{desc or 'Document item'}' -> HS {rec_code} ({rec_desc}) [{round(hs_conf*100,1)}% confidence].")
+        ai_notes.append(f"Primary line item analyzed: {desc or 'Document item'}.")
     ai_notes.append(f"Total value analyzed: {money_str or 'Not specified'} | Seller: {seller or 'Not listed'} | Buyer: {buyer or 'Not listed'}.")
     if origin or dest:
         ai_notes.append(f"Places: Origin={origin or 'Not specified'}{' (Manual)' if origin_manual else ''}, Destination={dest or 'Not specified'}{' (Manual)' if dest_manual else ''}.")
@@ -1520,8 +1487,8 @@ async def analyze_compliance(req: AnalyzeRequest):
         f"Provide a crisp 2-bullet autonomous analysis strictly using ONLY these extracted facts (never invent missing fields):\n"
         f"Invoice #{inv_no}, Seller: '{seller or 'Not listed'}', Buyer: '{buyer or 'Not listed'}', "
         f"Origin: '{origin or 'Not listed'}', Destination: '{dest or 'Not listed'}', "
-        f"Products ({len(items)}): {'; '.join(per_product_hs) if per_product_hs else desc}, "
-        f"Total: {money_str or 'Not listed'}. Summarize what the document is, verify line-item math, and note any optional missing customs info."
+        f"Products ({len(items)}): {'; '.join(per_product_summary) if per_product_summary else desc}, "
+        f"Total: {money_str or 'Not listed'}. Summarize what the document is, verify line-item math, and note any missing party, value, or location details (do not require HS codes)."
     )
     llm_note = await call_qwen_chat([{"role": "user", "content": qwen_prompt}], timeout_sec=14.0, num_predict=220)
     if llm_note:
@@ -1577,13 +1544,15 @@ def clean_chat_output(text: str) -> str:
     return "\n".join(cleaned_lines).strip()
 
 
-def build_scoped_context_for_llm(query: str, full_context: str) -> Tuple[Optional[str], Optional[str], str]:
+def build_scoped_context_for_llm(query: str, full_context: str) -> Tuple[Optional[str], Optional[str], str, str]:
     """
-    Isolates exact live SQLite records (by normalized RPT-N, invoice name, or recent report).
+    Routes chat queries accurately into one of three modes:
+      - 'direct': Greeting or pure saved-report listing answered deterministically
+      - 'report': Specific SQLite report(s) / active invoice audit with verified facts + score math
+      - 'project': CrossBorder Ready dashboard, workflow, scoring, account, or customs RAG query
+      - 'general': Out-of-box question answered with full LLM reasoning + optional reference
     Returns:
-      - direct_only_response: immediate plain-text response when exact list/greeting answers completely
-      - verified_report_facts: exact verified facts block to show verbatim + feed to Qwen for AI analysis
-      - scoped_context_for_llm: compact context passed into crossborder-qwen
+      (direct_only_response, verified_report_facts, scoped_context_for_llm, mode)
     """
     q_low = query.strip().lower()
 
@@ -1595,10 +1564,10 @@ def build_scoped_context_for_llm(query: str, full_context: str) -> Tuple[Optiona
             active_inv = f" You currently have {m_inv.group(1).strip()} loaded."
         greeting = (
             f"Hello! I am your CrossBorder AI Assistant.{active_inv}\n\n"
-            "You can ask me to analyze any uploaded invoice, inspect saved reports (for example RPT 5 or the recent report), "
-            "explain fixed issues or open warnings, recommend HS tariff codes, or answer customs questions."
+            "I know the entire CrossBorder Ready platform (Shipments Steps 1-4, Generated Reports, Account Settings, Help FAQs), "
+            "can inspect any uploaded invoice or saved report (for example RPT 1 or the recent report), and can also answer general trade or out-of-box questions."
         )
-        return greeting, None, ""
+        return greeting, None, "", "direct"
 
     m_json = re.search(r"\[REPORTS_JSON\]\s*\n(\[.*?\])(?=\n\n|\Z)", full_context, re.DOTALL)
     reports_data: List[Dict[str, Any]] = []
@@ -1608,16 +1577,41 @@ def build_scoped_context_for_llm(query: str, full_context: str) -> Tuple[Optiona
         except Exception:
             reports_data = []
 
-    if not reports_data:
-        trimmed = re.sub(r"\[REPORTS_JSON\]\s*\n\[.*?\]\s*", "", full_context, flags=re.DOTALL)
-        return None, None, trimmed[:4200]
-
     # Normalize "RPT 5" / "Report 5" / "RPT#5" -> "rpt-5"
     q_norm = re.sub(r"\b(?:rpt|report)\s*[-#]?\s*(\d+)\b", r"rpt-\1", q_low)
     explicit_rpts = set(re.findall(r"\brpt-\d+\b", q_norm))
 
     asks_list_all = any(p in q_norm for p in ["list out all", "list all", "all report", "report names", "all the report", "saved reports", "how many reports"])
-    asks_recent = any(p in q_norm for p in ["recent", "latest", "last report", "newest", "last invoice"])
+    asks_recent = any(p in q_norm for p in ["recent report", "latest report", "last report", "newest report", "recent invoice", "latest invoice", "last invoice"])
+
+    is_how_to_conceptual = any(
+        p in q_norm for p in [
+            "how do i", "how does", "how to ", "what is ", "why does", "explain ", "guide", "tutorial", "walkthrough", "feature", "where is", "difference between"
+        ]
+    ) and not explicit_rpts and not asks_recent and not asks_list_all
+
+    project_patterns = [
+        r"\bcrossborder\b", r"\bdashboard\b", r"\bnavigation\b", r"\btabs?\b",
+        r"\bstep\s*[1-4]\b", r"\bupload(?:ed|ing)?\b", r"\bvalidat(?:e|ion|ing)\b",
+        r"\breview\s*(?:&|and)?\s*fix\b", r"\bsubmit(?:ted|ting)?\b", r"\breports?\b",
+        r"\brpt-\d+\b", r"\bscore\b", r"\breadiness\b", r"\baccount\b", r"\bprofile\b",
+        r"\bbroker\b", r"\bstrictness\b", r"\bhelp\s*(?:section|page|chatbot|tab)?\b",
+        r"\bfaq\b", r"\bcopilot\b", r"\bhelpline\b", r"\brename\b", r"\bdelete\b",
+        r"\bpaddleocr\b", r"\brapidocr\b", r"\bocr\b", r"\bshipment\b", r"\binvoice\b",
+        r"\bmanual(?:ly)?\b", r"\bwarnings?\b", r"\bcritical\b", r"\baudit\b",
+        r"\bhs\s*code\b", r"\bharmonized\b", r"\bpart\s+of\s+this\s+project\b"
+    ]
+    is_drafting_or_general = any(
+        re.search(p, q_norm) for p in [r"\bwrite\b", r"\bdraft\b", r"\bemail\b", r"\bdifference\s+between\b"]
+    ) and not explicit_rpts and not asks_recent and not asks_list_all and not any(
+        w in q_norm for w in ["crossborder", "dashboard", "generated reports", "step 1", "step 2", "step 3", "step 4", "readiness score"]
+    )
+    is_project_query = (not is_drafting_or_general) and any(re.search(p, q_norm) for p in project_patterns)
+
+    if not reports_data:
+        trimmed = re.sub(r"\[REPORTS_JSON\]\s*\n\[.*?\]\s*", "", full_context, flags=re.DOTALL)
+        mode = "project" if is_project_query else "general"
+        return None, None, trimmed[:4200] if mode == "project" else "", mode
 
     stop_toks = {
         "what", "list", "show", "tell", "about", "everything", "report", "reports",
@@ -1626,7 +1620,7 @@ def build_scoped_context_for_llm(query: str, full_context: str) -> Tuple[Optiona
         "open", "all", "the", "this", "that", "from", "with", "and", "for", "are",
         "how", "does", "can", "you", "any", "has", "was", "were", "their", "have",
         "will", "give", "find", "check", "mention", "out", "get", "status", "there", "please",
-        "project", "analyze", "results", "result", "explain", "why", "fix"
+        "project", "analyze", "results", "result", "explain", "why", "fix", "dashboard"
     }
     q_tokens = [
         t for t in re.split(r"[^a-z0-9-]+", q_norm)
@@ -1636,7 +1630,7 @@ def build_scoped_context_for_llm(query: str, full_context: str) -> Tuple[Optiona
     matched_reports: List[Dict[str, Any]] = []
     if explicit_rpts:
         matched_reports = [r for r in reports_data if str(r.get("reportId", "")).lower() in explicit_rpts]
-    else:
+    elif not is_how_to_conceptual:
         for rpt in reports_data:
             hay = " ".join([
                 str(rpt.get("reportId", "")),
@@ -1656,21 +1650,22 @@ def build_scoped_context_for_llm(query: str, full_context: str) -> Tuple[Optiona
             list_lines.append(
                 f"{idx}. {rpt.get('reportId')} - {rpt.get('invoiceName')} ({rpt.get('generatedDateTime')}) - "
                 f"Status: {rpt.get('status')}, Readiness Score: {rpt.get('readinessScore')}/100 "
-                f"(Critical: {rpt.get('criticalIssues', 0)}, Warnings: {rpt.get('warnings', 0)})"
+                f"(Critical: {rpt.get('criticalIssues', 0)}, Open Warnings: {rpt.get('warnings', 0)})"
             )
-        return "\n".join(list_lines), None, ""
+        return "\n".join(list_lines), None, "", "direct"
 
     targets: List[Dict[str, Any]] = []
     if matched_reports:
         targets = matched_reports[:2]
-    elif asks_recent or any(w in q_norm for w in ["issue", "warning", "fixed", "status", "score", "report", "invoice"]):
+    elif not is_how_to_conceptual and (asks_recent or any(w in q_norm for w in ["recent", "latest", "fixed in", "warnings in", "issues in", "what is in", "status of"])):
         targets = [reports_data[0]]
 
     if not targets:
         if explicit_rpts:
-            return f"No saved report matched {', '.join(sorted(explicit_rpts))}. Currently saved reports: {', '.join(r.get('reportId','') for r in reports_data)}.", None, ""
+            return f"No saved report matched {', '.join(sorted(explicit_rpts))}. Currently saved reports: {', '.join(r.get('reportId','') for r in reports_data)}.", None, "", "direct"
         trimmed = re.sub(r"\[REPORTS_JSON\]\s*\n\[.*?\]\s*", "", full_context, flags=re.DOTALL)
-        return None, None, trimmed[:4200]
+        mode = "project" if is_project_query else "general"
+        return None, None, trimmed[:4200] if mode == "project" else "", mode
 
     def format_verified_facts(rpt: Dict[str, Any]) -> str:
         rid = rpt.get("reportId", "")
@@ -1678,10 +1673,10 @@ def build_scoped_context_for_llm(query: str, full_context: str) -> Tuple[Optiona
         ship = rpt.get("shipmentId", "")
         dt = rpt.get("generatedDateTime", "")
         st = rpt.get("status", "")
-        sc = rpt.get("readinessScore", 0)
-        crit = rpt.get("criticalIssues", 0)
-        warn = rpt.get("warnings", 0)
-        passed = rpt.get("passedChecks", 0)
+        sc = int(rpt.get("readinessScore", 0) or 0)
+        crit = int(rpt.get("criticalIssues", 0) or 0)
+        warn = int(rpt.get("warnings", 0) or 0)
+        passed = int(rpt.get("passedChecks", 0) or 0)
         route = rpt.get("route", "Unspecified")
         seller = rpt.get("seller", "Not specified")
         buyer = rpt.get("buyer", "Not specified")
@@ -1690,10 +1685,25 @@ def build_scoped_context_for_llm(query: str, full_context: str) -> Tuple[Optiona
         open_iss = rpt.get("openIssues") or []
         ignored = rpt.get("ignoredIssues") or []
 
+        total_drop = max(0, 100 - sc)
+        ignored_pts = len(ignored) * 3
+        reason_parts = []
+        if crit > 0:
+            reason_parts.append(f"{crit} critical x 20 = -{crit*20} pts")
+        if warn > 0:
+            reason_parts.append(f"{warn} open warnings x 6 = -{warn*6} pts")
+        if ignored_pts > 0:
+            reason_parts.append(f"{len(ignored)} ignored x 3 = -{ignored_pts} pts")
+        score_reason = (
+            f"100 base - {total_drop} pts ({', '.join(reason_parts)}) = {sc}/100"
+            if reason_parts else f"100 base - 0 deductions = {sc}/100"
+        )
+
         lines = [
             f"Report {rid}: {inv} (Shipment {ship})",
             f"Generated: {dt} | Route: {route}",
-            f"Status: {st} | Readiness Score: {sc}/100 (Critical: {crit}, Warnings: {warn}, Passed Checks: {passed})",
+            f"Status: {st} | Readiness Score: {sc}/100 (Critical: {crit}, Open Warnings: {warn}, Passed Checks: {passed})",
+            f"Score Breakdown: {score_reason}",
             f"Seller: {seller} | Buyer: {buyer}",
             f"Line Items: {items}",
         ]
@@ -1720,7 +1730,7 @@ def build_scoped_context_for_llm(query: str, full_context: str) -> Tuple[Optiona
     verified_block = "\n\n".join(format_verified_facts(t) for t in targets)
     ai_notes_ctx = " ; ".join(str(n) for t in targets for n in (t.get("aiNotes") or [])[:3])
     llm_ctx = f"{verified_block}\nAI & ML Notes: {clean_chat_output(ai_notes_ctx)}" if ai_notes_ctx else verified_block
-    return None, verified_block, llm_ctx[:4200]
+    return None, verified_block, llm_ctx[:4200], "report"
 
 
 @app.post("/qwen/chat")
@@ -1728,29 +1738,25 @@ async def chat_assistant(req: ChatRequest):
     query = req.message.strip()
     full_context = req.context.strip() if req.context else ""
 
-    direct_only, verified_facts, scoped_context = build_scoped_context_for_llm(query, full_context)
+    direct_only, verified_facts, scoped_context, mode = build_scoped_context_for_llm(query, full_context)
     if direct_only:
         return {
             "response": clean_chat_output(direct_only),
             "suggestedFollowUps": [
                 "List all saved reports",
-                "What are the issues in the recent invoice?",
-                "How do I fix missing fields?",
+                "How do I use the dashboard and reports?",
+                "What is the difference between CIF and DDP?",
             ],
             "timestamp": datetime.now().isoformat(),
             "modelUsed": "CrossBorder Project & Live DB Intelligence",
         }
 
-    rag_hits = retriever.retrieve(query, top_k=4)
-    rag_block = "\n".join(f"- {doc}" for doc, _ in rag_hits) if rag_hits else "General international trade, customs compliance, and CrossBorder Ready platform workflows."
+    rag_hits = retriever.retrieve(query, top_k=2 if mode == "project" else 3)
+    if mode == "general":
+        rag_hits = [(doc, sc) for doc, sc in rag_hits if sc >= 0.14]
+    rag_block = "\n".join(f"- {doc}" for doc, _ in rag_hits) if rag_hits else ""
 
     hs_hint = ""
-    q_and_ctx = (query + " " + scoped_context).lower()
-    if any(w in q_and_ctx for w in ["hs", "code", "tariff", "classify", "duty", "apple", "banana", "milk", "valve", "gauge", "boiler", "battery", "bearing", "laptop", "shirt", "coffee", "mouse", "cable"]):
-        code, conf, desc, chap, cands = predict_hs_code_ml(query + " " + scoped_context[:300])
-        if conf >= 0.28:
-            alt_str = ", ".join(f"{c['code']} ({c['description'][:45]})" for c in cands[:2])
-            hs_hint = f"\nTrained ML WCO HS Classifier suggestion: Primary={code} ({desc}, {chap}, conf={round(conf*100,1)}%); Alternatives: {alt_str}."
 
     messages: List[Dict[str, str]] = []
     if req.history:
@@ -1761,22 +1767,47 @@ async def chat_assistant(req: ChatRequest):
     if verified_facts:
         augmented_user_msg = (
             f"[VERIFIED REPORT RECORD]\n{scoped_context}\n\n"
-            f"[CUSTOMS KNOWLEDGE BASE]{hs_hint}\n{rag_block}\n\n"
             f"[USER QUESTION]\n{query}\n\n"
-            "Instructions: Provide a brief, insightful 2-4 sentence AI Compliance Analysis directly answering the user's question based ONLY on the verified report above. "
-            "Do NOT repeat the full header fields or create tables or mention unrelated reports. Write clean plain text with NO markdown symbols (#, **, *, backticks, |)."
+            "Instructions: Write strictly 2 short plain sentences explaining practically what the open/fixed fields mean. State accurately: when Critical=0, submission is ALREADY unlocked because Warnings are non-blocking optional notices, and fixing warnings in Step 3 restores +6 pts each. Do NOT repeat the header or invent math. Plain text only, NO markdown symbols."
         )
-    else:
+        llm_model = QWEN_MODEL
+        max_toks = 130
+        temp = 0.12
+    elif mode == "project":
+        platform_overview = (
+            "CrossBorder Ready has 4 top navigation tabs:\n"
+            "1. Shipments Tab: Strict 4-step pipeline (Steps 2-4 stay locked until Step 1 upload): Step 1 Upload & Details (OCR upload, Customs Summary, All Extracted Fields, Rename Invoice Name, Manual Origin/Destination) -> Step 2 AI Validation (Score deduction breakdown, Extracted product check, Proceed when Critical=0) -> Step 3 Review & Fix (Accept fix, Edit manually, Ignore, Invoice preview) -> Step 4 Report & Submit (Correction Report, Download PDF/CSV, Submit creates RPT-N).\n"
+            "2. Generated Reports Tab: Search, Status/Destination filters, Export All CSV, View slide-over drawer (score reason, issues, audit trail), PDF/CSV download, and soft-red Delete button.\n"
+            "3. Help Tab: Searchable SQLite FAQs + AI Assistant Chatbot.\n"
+            "4. Account Tab: Personal stats, Company/Shipper IDs (BrokerAccountNumber, EORI, EIN, IEC/GST), and Validation Strictness.\n"
+            "HS Code Policy: HS codes are NOT part of CrossBorder Ready's active validation workflow (removed intentionally because most sample invoices/receipts omit HS codes; only Value, Currency, Seller, Buyer, Locations, Products, Weight, and Quantity are checked)."
+        )
         augmented_user_msg = (
-            f"[ACTIVE CONTEXT]\n{scoped_context}\n\n"
-            f"[PROJECT & CUSTOMS KNOWLEDGE BASE]\n{rag_block}{hs_hint}\n\n"
+            f"[PLATFORM GUIDE]\n{platform_overview}\n\n"
+            f"[ACTIVE CONTEXT]\n{scoped_context or 'No active document uploaded in Step 1.'}\n\n"
+            f"[RELEVANT KNOWLEDGE]\n{rag_block or 'Use platform guide above.'}{hs_hint}\n\n"
             f"[USER QUESTION ({req.source or 'copilot'})]\n{query}\n\n"
-            "Instructions: Answer accurately using ONLY facts present in the context and knowledge base above. "
-            "Write in clean natural plain text with NO markdown symbols (#, **, *, __, backticks, |). Do not repeat headings."
+            "Instructions: Give a clear, complete summary using exact tab names and Step 1 to Step 4 order above without trailing bullets or invented details. Plain text only, NO markdown symbols (#, **, *, __, backticks, |)."
         )
+        llm_model = QWEN_MODEL
+        max_toks = 360
+        temp = 0.12
+    else:
+        optional_ref = f"\n\n[CUSTOMS REFERENCE]{hs_hint}\n{rag_block}" if (rag_block or hs_hint) else ""
+        general_sys = (
+            "You are a helpful, accurate AI assistant in CrossBorder Ready answering a general or out-of-box question "
+            "(international trade, logistics documents, supplier/buyer email drafting, math, technology, or general knowledge). "
+            "Answer directly and concisely without mentioning internal Readiness Scores or Step 1-4 workflows unless the user asks about them. "
+            "Write in clean plain text with NO markdown symbols (#, **, *, __, backticks, |)."
+        )
+        messages.insert(0, {"role": "system", "content": general_sys})
+        augmented_user_msg = f"{query}{optional_ref}"
+        llm_model = "qwen2.5:1.5b"
+        max_toks = 320
+        temp = 0.3
     messages.append({"role": "user", "content": augmented_user_msg})
 
-    reply = await call_qwen_chat(messages, timeout_sec=35.0, num_predict=360, temperature=0.2)
+    reply = await call_qwen_chat(messages, timeout_sec=35.0, num_predict=max_toks, temperature=temp, model_name=llm_model)
     clean_llm = clean_chat_output(reply) if reply else ""
 
     if verified_facts:
@@ -1784,17 +1815,17 @@ async def chat_assistant(req: ChatRequest):
         model_label = f"{QWEN_MODEL} (Verified DB + Trained ML + GPU Analysis)"
     elif clean_llm:
         final_text = clean_llm
-        model_label = f"{QWEN_MODEL} (Trained ML + Live Project RAG)"
+        model_label = f"{QWEN_MODEL} ({'Full Platform + Customs RAG' if mode == 'project' else 'Out-of-Box + Domain AI'})"
     else:
-        final_text = clean_chat_output(f"Regarding {query}:\n\n{rag_block}{hs_hint}")
+        final_text = clean_chat_output(f"Regarding {query}:\n\n{rag_block or 'Start Ollama (crossborder-qwen) for live autonomous reasoning.'}{hs_hint}")
         model_label = "Customs RAG Fallback"
 
     return {
         "response": final_text,
         "suggestedFollowUps": [
-            "List all saved reports",
+            "How do I use the dashboard and reports?",
             "What are the issues in the recent invoice?",
-            "How do I fix missing fields?",
+            "Difference between Commercial Invoice and Bill of Lading?",
         ],
         "timestamp": datetime.now().isoformat(),
         "modelUsed": model_label,

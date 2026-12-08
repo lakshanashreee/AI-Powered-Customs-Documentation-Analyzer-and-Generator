@@ -16,38 +16,63 @@ public class AuthService : IAuthService
     public async Task<AuthResponse> LoginAsync(LoginRequest request)
     {
         _logger.LogInformation("Attempting login for email: {Email}", request.Email);
+        var emailTrimmed = request.Email.Trim();
 
-        using var connection = new SqliteConnection(DatabaseInitializer.ConnectionString);
-        await connection.OpenAsync();
-
-        using var command = connection.CreateCommand();
-        command.CommandText = "SELECT Id, Email, PasswordHash, Salt, FullName, Role, JobTitle FROM Users WHERE LOWER(Email) = LOWER(@Email)";
-        command.Parameters.AddWithValue("@Email", request.Email.Trim());
-
-        using var reader = await command.ExecuteReaderAsync();
-        if (await reader.ReadAsync())
+        // 1. Check Admin Database (1 Admin credential in crossborder_admin.db)
+        using (var adminConn = new SqliteConnection(DatabaseInitializer.AdminConnectionString))
         {
-            var id = reader.GetString(0);
-            var email = reader.GetString(1);
-            var storedHash = reader.GetString(2);
-            var salt = reader.GetString(3);
-            var fullName = reader.GetString(4);
-            var role = reader.GetString(5);
-            var jobTitle = reader.GetString(6);
+            await adminConn.OpenAsync();
+            using var adminCmd = adminConn.CreateCommand();
+            adminCmd.CommandText = "SELECT Id, Email, PasswordHash, Salt, FullName, Role, JobTitle FROM AdminAccounts WHERE LOWER(Email) = LOWER(@Email)";
+            adminCmd.Parameters.AddWithValue("@Email", emailTrimmed);
 
-            bool isValid = DatabaseInitializer.VerifyPassword(request.Password, storedHash, salt);
-            if (isValid)
+            using var reader = await adminCmd.ExecuteReaderAsync();
+            if (await reader.ReadAsync())
             {
-                var userDto = new AuthUserDto(id, email, fullName, role, jobTitle);
-                var token = $"cb_jwt_{Guid.NewGuid():N}_{DateTimeOffset.Now.ToUnixTimeSeconds()}";
-                _logger.LogInformation("Login successful for user {Email} ({FullName})", email, fullName);
+                var id = reader.GetString(0);
+                var email = reader.GetString(1);
+                var storedHash = reader.GetString(2);
+                var salt = reader.GetString(3);
+                var fullName = reader.GetString(4);
+                var role = reader.GetString(5);
+                var jobTitle = reader.GetString(6);
 
-                return new AuthResponse(
-                    Success: true,
-                    Message: "Authentication successful.",
-                    Token: token,
-                    User: userDto
-                );
+                if (DatabaseInitializer.VerifyPassword(request.Password, storedHash, salt))
+                {
+                    var userDto = new AuthUserDto(id, email, fullName, role, jobTitle);
+                    var token = $"cb_jwt_{Guid.NewGuid():N}_{DateTimeOffset.Now.ToUnixTimeSeconds()}";
+                    _logger.LogInformation("Admin login successful for {Email} ({FullName})", email, fullName);
+                    return new AuthResponse(true, "Authentication successful.", token, userDto);
+                }
+            }
+        }
+
+        // 2. Check Users Database (2 operational user credentials in crossborder_users.db)
+        using (var userConn = new SqliteConnection(DatabaseInitializer.UsersConnectionString))
+        {
+            await userConn.OpenAsync();
+            using var command = userConn.CreateCommand();
+            command.CommandText = "SELECT Id, Email, PasswordHash, Salt, FullName, Role, JobTitle FROM Users WHERE LOWER(Email) = LOWER(@Email)";
+            command.Parameters.AddWithValue("@Email", emailTrimmed);
+
+            using var reader = await command.ExecuteReaderAsync();
+            if (await reader.ReadAsync())
+            {
+                var id = reader.GetString(0);
+                var email = reader.GetString(1);
+                var storedHash = reader.GetString(2);
+                var salt = reader.GetString(3);
+                var fullName = reader.GetString(4);
+                var role = reader.GetString(5);
+                var jobTitle = reader.GetString(6);
+
+                if (DatabaseInitializer.VerifyPassword(request.Password, storedHash, salt))
+                {
+                    var userDto = new AuthUserDto(id, email, fullName, role, jobTitle);
+                    var token = $"cb_jwt_{Guid.NewGuid():N}_{DateTimeOffset.Now.ToUnixTimeSeconds()}";
+                    _logger.LogInformation("User login successful for {Email} ({FullName})", email, fullName);
+                    return new AuthResponse(true, "Authentication successful.", token, userDto);
+                }
             }
         }
 
@@ -63,22 +88,41 @@ public class AuthService : IAuthService
     public async Task<List<AuthUserDto>> GetRegisteredUsersAsync()
     {
         var users = new List<AuthUserDto>();
-        using var connection = new SqliteConnection(DatabaseInitializer.ConnectionString);
-        await connection.OpenAsync();
 
-        using var command = connection.CreateCommand();
-        command.CommandText = "SELECT Id, Email, FullName, Role, JobTitle FROM Users";
-
-        using var reader = await command.ExecuteReaderAsync();
-        while (await reader.ReadAsync())
+        using (var userConn = new SqliteConnection(DatabaseInitializer.UsersConnectionString))
         {
-            users.Add(new AuthUserDto(
-                reader.GetString(0),
-                reader.GetString(1),
-                reader.GetString(2),
-                reader.GetString(3),
-                reader.GetString(4)
-            ));
+            await userConn.OpenAsync();
+            using var command = userConn.CreateCommand();
+            command.CommandText = "SELECT Id, Email, FullName, Role, JobTitle FROM Users";
+            using var reader = await command.ExecuteReaderAsync();
+            while (await reader.ReadAsync())
+            {
+                users.Add(new AuthUserDto(
+                    reader.GetString(0),
+                    reader.GetString(1),
+                    reader.GetString(2),
+                    reader.GetString(3),
+                    reader.GetString(4)
+                ));
+            }
+        }
+
+        using (var adminConn = new SqliteConnection(DatabaseInitializer.AdminConnectionString))
+        {
+            await adminConn.OpenAsync();
+            using var command = adminConn.CreateCommand();
+            command.CommandText = "SELECT Id, Email, FullName, Role, JobTitle FROM AdminAccounts";
+            using var reader = await command.ExecuteReaderAsync();
+            while (await reader.ReadAsync())
+            {
+                users.Add(new AuthUserDto(
+                    reader.GetString(0),
+                    reader.GetString(1),
+                    reader.GetString(2),
+                    reader.GetString(3),
+                    reader.GetString(4)
+                ));
+            }
         }
 
         return users;

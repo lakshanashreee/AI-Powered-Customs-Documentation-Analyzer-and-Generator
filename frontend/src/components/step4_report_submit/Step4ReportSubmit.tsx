@@ -4,7 +4,6 @@ import {
   AlertTriangle,
   ArrowLeft,
   FileText,
-  FileSpreadsheet,
   Lock,
   Unlock,
   Sparkles,
@@ -12,7 +11,8 @@ import {
   Save,
   Check,
   Send,
-  Loader2
+  Loader2,
+  RotateCcw
 } from 'lucide-react';
 import { useShipment } from '../../context/ShipmentContext';
 import { Badge } from '../common/Badge';
@@ -33,6 +33,8 @@ export const Step4ReportSubmit: React.FC = () => {
     submitForCustomsClearance,
     isSubmitting,
     isSubmitted,
+    submissionRef,
+    resetDemo,
     readinessScore,
     criticalCount,
     warningsCount,
@@ -53,9 +55,11 @@ export const Step4ReportSubmit: React.FC = () => {
   const correctedCriticals = issues.filter(i => i.severity === 'critical' && i.status === 'corrected').length;
   const correctedWarnings = issues.filter(i => i.severity === 'warning' && (i.status === 'corrected' || i.status === 'updated' || i.status === 'added')).length;
   const ignoredWarnings = issues.filter(i => i.status === 'ignored').length;
-  const hsIssue = issues.find(i => i.field === 'hs_code');
+  const sellerIssue = issues.find(i => i.field === 'seller_name' || i.field === 'seller_company');
+  const buyerIssue = issues.find(i => i.field === 'buyer_name' || i.field === 'buyer_company');
   const valIssue = issues.find(i => i.field === 'declared_value');
-  const isHsReady = hsIssue ? (hsIssue.severity === 'passed' || hsIssue.status === 'corrected' || hsIssue.status === 'updated' || hsIssue.status === 'added') : false;
+  const isPartiesReady = (!sellerIssue || sellerIssue.severity === 'passed' || sellerIssue.status === 'corrected' || sellerIssue.status === 'updated' || sellerIssue.status === 'added')
+    && (!buyerIssue || buyerIssue.severity === 'passed' || buyerIssue.status === 'corrected' || buyerIssue.status === 'updated' || buyerIssue.status === 'added');
   const isValReady = valIssue ? (valIssue.severity === 'passed' || valIssue.status === 'corrected' || valIssue.status === 'updated' || valIssue.status === 'added') : Number(shipmentDetails.declaredValue) > 0;
 
   const handleSaveNote = (e: React.FormEvent) => {
@@ -72,28 +76,6 @@ export const Step4ReportSubmit: React.FC = () => {
     } else {
       setExceptionReason('All customs fields verified and complete.');
     }
-  };
-
-  const handleDownloadCsv = () => {
-    const headers = ['FIELD', 'ORIGINAL', 'CORRECTED / REVIEW OUTCOME', 'STATUS', 'EXCEPTION NOTE'];
-    const rows = auditRecords.map((r) => [
-      `"${r.field}"`,
-      `"${r.original.replace(/\n/g, ' ')}"`,
-      `"${r.corrected.replace(/\n/g, ' ')}"`,
-      `"${r.status}"`,
-      `"${r.note || (r.field === 'Gross weight' ? exceptionReason : '')}"`
-    ]);
-    const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows.map((e) => e.join(','))].join('\n');
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement('a');
-    link.setAttribute('href', encodedUri);
-    link.setAttribute('download', `Customs_Correction_Report_Shipment_${shipmentDetails.shipmentNumber}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-
-    setDownloadToast('CSV export downloaded');
-    setTimeout(() => setDownloadToast(null), 3000);
   };
 
   const handleDownloadPdf = () => {
@@ -179,7 +161,7 @@ export const Step4ReportSubmit: React.FC = () => {
   const isReadyToSubmit = criticalCount === 0;
 
   const handleSubmit = async () => {
-    if (!isReadyToSubmit || criticalCount > 0) return;
+    if (!isReadyToSubmit || criticalCount > 0 || isSubmitted || isSubmitting) return;
     if (exceptionReason.trim() && !isNoteSaved) {
       saveExceptionNote();
     }
@@ -238,13 +220,13 @@ export const Step4ReportSubmit: React.FC = () => {
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Left Column: Report Preview (8 cols) */}
         <div className="lg:col-span-8 space-y-5">
-          {/* Section 1: Extracted Document Attributes (PaddleOCR) */}
+          {/* Section 1: Extracted Document Attributes */}
           <div className="bg-white rounded-3xl p-5 border border-gray-200 shadow-card space-y-3">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <FileText className="w-4 h-4 text-cb-gold-dark" />
                 <h3 className="text-sm font-bold text-gray-900">
-                  1. Extracted Document Attributes (PaddleOCR)
+                  1. Extracted Document Attributes
                 </h3>
                 <span className="text-[11px] text-gray-500">
                   ({lastExtractedFields?.structuredFields?.length || 8} dynamic attributes)
@@ -445,6 +427,8 @@ export const Step4ReportSubmit: React.FC = () => {
                             <Badge variant="updated" label="Updated" />
                           ) : record.status === 'Passed' ? (
                             <Badge variant="passed" label="Passed" />
+                          ) : record.status === 'Needs verification' ? (
+                            <Badge variant="needs_note" label="Needs manual verification (−6 pts)" />
                           ) : record.status === 'Ignored' ? (
                             <Badge variant="needs_note" label="Ignored (−3 pts)" />
                           ) : (
@@ -527,15 +511,15 @@ export const Step4ReportSubmit: React.FC = () => {
                 </span>
               </li>
               <li className="flex items-center gap-2 text-gray-800">
-                {isHsReady ? (
+                {isPartiesReady ? (
                   <CheckCircle2 className="w-4 h-4 text-emerald-600 flex-shrink-0" />
                 ) : (
                   <AlertTriangle className="w-4 h-4 text-amber-500 flex-shrink-0" />
                 )}
                 <span>
-                  {isHsReady
-                    ? 'Harmonized System tariff code classified'
-                    : 'HS tariff code advisory pending (optional, −6 pts)'}
+                  {isPartiesReady
+                    ? 'Seller & Buyer details verified'
+                    : 'Seller / Buyer entity details pending review (optional)'}
                 </span>
               </li>
               <li className="flex items-center gap-2 text-gray-800">
@@ -620,65 +604,77 @@ export const Step4ReportSubmit: React.FC = () => {
             </form>
           </div>
 
-          {/* Download Correction Report Buttons */}
+          {/* Download Correction Report Button */}
           <div className="bg-white rounded-3xl p-5 border border-gray-200 shadow-card space-y-3">
             <h4 className="text-xs font-bold text-gray-700 uppercase tracking-wider">
               Download correction report
             </h4>
-            <div className="grid grid-cols-2 gap-2.5">
-              <button
-                type="button"
-                onClick={handleDownloadPdf}
-                className="flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl border border-gray-300 bg-white hover:bg-gray-50 text-gray-800 font-semibold text-xs shadow-sm transition-colors"
-              >
-                <FileText className="w-4 h-4 text-red-500" />
-                <span>Download PDF</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={handleDownloadCsv}
-                className="flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl border border-gray-300 bg-white hover:bg-gray-50 text-gray-800 font-semibold text-xs shadow-sm transition-colors"
-              >
-                <FileSpreadsheet className="w-4 h-4 text-emerald-600" />
-                <span>Download CSV</span>
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={handleDownloadPdf}
+              className="w-full flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl border border-gray-300 bg-white hover:bg-gray-50 text-gray-800 font-semibold text-xs shadow-sm transition-colors"
+            >
+              <FileText className="w-4 h-4 text-red-500" />
+              <span>Download PDF</span>
+            </button>
           </div>
 
           {/* Primary Submit CTA */}
-          <div className="space-y-2">
-            <button
-              type="button"
-              onClick={handleSubmit}
-              disabled={isSubmitting || !hasExtractedDocument || !isReadyToSubmit || criticalCount > 0}
-              className={`w-full py-3.5 px-4 rounded-2xl font-extrabold text-sm shadow-md transition-all flex items-center justify-center gap-2 ${
-                hasExtractedDocument && isReadyToSubmit && criticalCount === 0 && !isSubmitting
-                  ? 'bg-cb-gold hover:bg-cb-gold-hover text-cb-brown active:scale-95 cursor-pointer'
-                  : 'bg-gray-200 text-gray-400 cursor-not-allowed shadow-none'
-              }`}
-            >
-              {isSubmitting ? (
-                <>
-                  <Loader2 className="w-4 h-4 animate-spin text-cb-brown" />
-                  <span>Submitting to Customs Brokerage...</span>
-                </>
-              ) : hasExtractedDocument && isReadyToSubmit && criticalCount === 0 ? (
-                <>
-                  <Unlock className="w-4 h-4" />
-                  <span>Submit for customs clearance</span>
-                  <Send className="w-4 h-4" />
-                </>
-              ) : (
-                <>
-                  <Lock className="w-4 h-4" />
-                  <span>Submit for customs clearance</span>
-                </>
-              )}
-            </button>
+          <div className="space-y-2.5">
+            {isSubmitted ? (
+              <>
+                <button
+                  type="button"
+                  disabled
+                  className="w-full py-3.5 px-4 rounded-2xl font-extrabold text-sm bg-emerald-100 text-emerald-800 border border-emerald-200 cursor-not-allowed flex items-center justify-center gap-2"
+                >
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                  <span>Submitted ({submissionRef || 'Recorded'})</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={resetDemo}
+                  className="w-full py-2.5 px-4 rounded-xl font-bold text-xs bg-cb-brown hover:bg-gray-800 text-white shadow-sm transition-colors flex items-center justify-center gap-1.5"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>Start Another Shipment Check</span>
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                onClick={handleSubmit}
+                disabled={isSubmitting || !hasExtractedDocument || !isReadyToSubmit || criticalCount > 0}
+                className={`w-full py-3.5 px-4 rounded-2xl font-extrabold text-sm shadow-md transition-all flex items-center justify-center gap-2 ${
+                  hasExtractedDocument && isReadyToSubmit && criticalCount === 0 && !isSubmitting
+                    ? 'bg-cb-gold hover:bg-cb-gold-hover text-cb-brown active:scale-95 cursor-pointer'
+                    : 'bg-gray-200 text-gray-400 cursor-not-allowed shadow-none'
+                }`}
+              >
+                {isSubmitting ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin text-cb-brown" />
+                    <span>Submitting to Customs Brokerage...</span>
+                  </>
+                ) : hasExtractedDocument && isReadyToSubmit && criticalCount === 0 ? (
+                  <>
+                    <Unlock className="w-4 h-4" />
+                    <span>Submit for customs clearance</span>
+                    <Send className="w-4 h-4" />
+                  </>
+                ) : (
+                  <>
+                    <Lock className="w-4 h-4" />
+                    <span>Submit for customs clearance</span>
+                  </>
+                )}
+              </button>
+            )}
 
             <p className="text-[11px] text-gray-500 text-center">
-              {criticalCount > 0
+              {isSubmitted
+                ? 'This report has been permanently submitted and locked against duplicate filing.'
+                : criticalCount > 0
                 ? 'Mandatory critical issues remain. Resolve in Step 3 before submission.'
                 : warningsCount > 0
                 ? `All mandatory checks cleared (${warningsCount} optional warning(s) will be logged in the report).`
@@ -690,17 +686,26 @@ export const Step4ReportSubmit: React.FC = () => {
 
       {/* Bottom Bar */}
       <div className="pt-4 border-t border-gray-200 flex flex-col sm:flex-row items-center justify-between gap-4">
-        <button
-          type="button"
-          onClick={() => setStep(3)}
-          className="inline-flex items-center gap-1.5 text-xs font-semibold text-gray-600 hover:text-gray-900 transition-colors"
-        >
-          <ArrowLeft className="w-4 h-4" />
-          <span>Back to review & fix</span>
-        </button>
+        {!isSubmitted ? (
+          <button
+            type="button"
+            onClick={() => setStep(3)}
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-gray-600 hover:text-gray-900 transition-colors"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            <span>Back to review & fix</span>
+          </button>
+        ) : (
+          <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700">
+            <CheckCircle2 className="w-4 h-4" />
+            <span>Submission finalized · {submissionRef || 'Saved to Reports'}</span>
+          </span>
+        )}
 
         <div className="text-xs font-medium text-gray-500">
-          {criticalCount === 0
+          {isSubmitted
+            ? 'Locked after submission to prevent duplicate entries'
+            : criticalCount === 0
             ? (warningsCount > 0 ? `Ready to submit · ${warningsCount} optional warning(s) noted` : 'Ready to submit · Clearance verification complete')
             : 'Resolve mandatory critical errors to submit'}
         </div>

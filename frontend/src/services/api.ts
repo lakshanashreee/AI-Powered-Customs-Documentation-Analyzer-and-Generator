@@ -14,6 +14,21 @@ import {
  */
 const API_BASE_URL = (import.meta as any).env?.VITE_API_BASE_URL || 'http://localhost:5000/api';
 
+function getAuthHeaders(): Record<string, string> {
+  try {
+    const raw = localStorage.getItem('crossborder_user');
+    if (!raw) return {};
+    const user = JSON.parse(raw);
+    const headers: Record<string, string> = {};
+    if (user?.id) headers['X-User-Id'] = String(user.id);
+    if (user?.role) headers['X-User-Role'] = String(user.role);
+    if (user?.fullName) headers['X-User-Name'] = String(user.fullName);
+    return headers;
+  } catch {
+    return {};
+  }
+}
+
 export const INITIAL_SHIPMENT_DETAILS: ShipmentDetails = {
   shipmentNumber: '0412',
   productDescription: '',
@@ -224,64 +239,8 @@ export function generateDynamicIssues(
   const invoiceWeight = extracted?.grossWeightKg ?? (typeof shipment.totalWeight === 'number' ? shipment.totalWeight : parseFloat(shipment.totalWeight as any) || 0);
   const invoiceQty = extracted?.items[0]?.quantity ?? (typeof shipment.quantity === 'number' ? shipment.quantity : parseInt(shipment.quantity as any, 10) || 0);
   const invoiceName = extracted?.invoiceNo || shipment.invoiceNumber || 'commercial_invoice';
-  const itemDesc = extracted?.items[0]?.description || shipment.productDescription || 'Commercial Merchandise';
 
-  // 1. HS Code Classification Check (Mandatory Statutory Customs Requirement)
-  const currentHsCode = extracted?.hsCode || extracted?.items[0]?.hsCode;
-  const desc = itemDesc.toLowerCase();
-  let recCode = '8482.10';
-  let recDesc = 'Ball or roller bearings and component assemblies';
-  if (desc.includes('leather') || desc.includes('bag')) {
-    recCode = '4202.21';
-    recDesc = 'Handbags with outer surface of leather';
-  } else if (desc.includes('textile') || desc.includes('cloth') || desc.includes('cotton')) {
-    recCode = '5208.11';
-    recDesc = 'Woven fabrics of cotton';
-  } else if (desc.includes('electron') || desc.includes('circuit')) {
-    recCode = '8542.31';
-    recDesc = 'Electronic integrated circuits';
-  } else if (desc.includes('tool') || desc.includes('part') || desc.includes('machin')) {
-    recCode = '8466.93';
-    recDesc = 'Parts and accessories for machine tools';
-  }
-
-  if (!currentHsCode) {
-    issues.push({
-      id: 'issue-1',
-      field: 'hs_code',
-      displayName: 'HS code',
-      severity: 'critical',
-      invoiceValue: 'Missing',
-      enteredValue: '—',
-      title: 'HS code',
-      description: 'The Harmonized System (HS) code is missing from the invoice. Customs authorities mandate a 6-digit tariff classification.',
-      whyItMatters: 'Missing HS codes block automated customs declaration filings (ACE / CDS) and cause clearance border holds.',
-      correctionGuidance: `Assign recommended tariff classification ${recCode} (${recDesc}) or enter a verified 6-digit tariff code.`,
-      suggestedCorrection: `Add HS Code: ${recCode} (${recDesc})`,
-      sourceReference: `${invoiceName} - Line items table`,
-      status: 'open',
-      isBlocking: true,
-      boxId: 'box-hscode'
-    });
-  } else {
-    issues.push({
-      id: 'issue-hs-pass',
-      field: 'hs_code',
-      displayName: 'HS code',
-      severity: 'passed',
-      invoiceValue: currentHsCode,
-      enteredValue: currentHsCode,
-      title: 'HS code classified',
-      description: `Harmonized tariff classification ${currentHsCode} verified against WCO schedule.`,
-      whyItMatters: 'Valid HS code ensures accurate ad-valorem duty assessment.',
-      correctionGuidance: 'No correction needed.',
-      suggestedCorrection: 'Verified',
-      sourceReference: `${invoiceName} - Line items table`,
-      status: 'corrected',
-      isBlocking: false,
-      boxId: 'box-hscode'
-    });
-  }
+  // HS code validation removed by design (most documents omit HS codes; focus on Value, Weight, Quantity, and Parties)
 
   // 2. Declared Value Check (Must be greater than 0)
   if (invoiceTotal <= 0) {
@@ -676,7 +635,7 @@ export const ApiService = {
     try {
       const res = await fetch(`${API_BASE_URL}/shipments/${shipmentId}/submit`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
         body: JSON.stringify({ notes, audit, ...(payload || {}) })
       });
       if (res.ok) {
@@ -709,7 +668,7 @@ export const ApiService = {
     try {
       const res = await fetch(`${API_BASE_URL}/chat/ask`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
         body: JSON.stringify({
           message,
           context,
@@ -749,27 +708,22 @@ export const ApiService = {
       const data = await res.json();
       return data;
     } catch {
-      // Backend network failure fallback
+      // Backend network failure
     }
 
-    if (email.toLowerCase() === 'priya.sharma@meridiantrade.co.uk' && password === 'Priya@2026!') {
-      return {
-        success: true,
-        user: {
-          id: 'user-1',
-          email: 'priya.sharma@meridiantrade.co.uk',
-          fullName: 'Priya Sharma',
-          role: 'Logistics Manager',
-          jobTitle: 'Shipper & Logistics Lead'
-        }
-      };
-    }
-    return { success: false, message: 'Invalid credentials. Please verify your email and password or ensure the .NET backend is running.' };
+    return { success: false, message: 'Authentication server unreachable. Please ensure the .NET backend (port 5000) is running.' };
   },
 
-  async getReports(): Promise<any> {
+  async getReports(userId?: string, userRole?: string): Promise<any> {
     try {
-      const res = await fetch(`${API_BASE_URL}/reports`);
+      const headers: Record<string, string> = { ...getAuthHeaders() };
+      if (userId) headers['X-User-Id'] = userId;
+      if (userRole) headers['X-User-Role'] = userRole;
+      const params = new URLSearchParams();
+      if (headers['X-User-Id']) params.set('userId', headers['X-User-Id']);
+      if (headers['X-User-Role']) params.set('userRole', headers['X-User-Role']);
+      const qs = params.toString() ? `?${params.toString()}` : '';
+      const res = await fetch(`${API_BASE_URL}/reports${qs}`, { headers });
       if (res.ok) return await res.json();
     } catch {
       // Fallback
@@ -779,11 +733,31 @@ export const ApiService = {
 
   async deleteReport(id: string): Promise<boolean> {
     try {
-      const res = await fetch(`${API_BASE_URL}/reports/${encodeURIComponent(id)}`, { method: 'DELETE' });
+      const res = await fetch(`${API_BASE_URL}/reports/${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+        headers: { ...getAuthHeaders() }
+      });
       return res.ok;
     } catch {
       return false;
     }
+  },
+
+  async deleteReportsBulk(reportIds: string[]): Promise<{ success: boolean; deletedCount: number }> {
+    try {
+      const res = await fetch(`${API_BASE_URL}/reports/bulk-delete`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+        body: JSON.stringify({ reportIds })
+      });
+      if (res.ok) {
+        const data = await res.json();
+        return { success: Boolean(data.success), deletedCount: Number(data.deletedCount || 0) };
+      }
+    } catch {
+      // Fallback
+    }
+    return { success: false, deletedCount: 0 };
   },
 
   async getFaqs(): Promise<any[]> {
@@ -796,9 +770,16 @@ export const ApiService = {
     return [];
   },
 
-  async getProfile(): Promise<any> {
+  async getProfile(userId?: string, userRole?: string): Promise<any> {
     try {
-      const res = await fetch(`${API_BASE_URL}/account/profile`);
+      const headers: Record<string, string> = { ...getAuthHeaders() };
+      if (userId) headers['X-User-Id'] = userId;
+      if (userRole) headers['X-User-Role'] = userRole;
+      const params = new URLSearchParams();
+      if (headers['X-User-Id']) params.set('userId', headers['X-User-Id']);
+      if (headers['X-User-Role']) params.set('userRole', headers['X-User-Role']);
+      const qs = params.toString() ? `?${params.toString()}` : '';
+      const res = await fetch(`${API_BASE_URL}/account/profile${qs}`, { headers });
       if (res.ok) return await res.json();
     } catch {
       // Fallback
@@ -810,7 +791,7 @@ export const ApiService = {
     try {
       const res = await fetch(`${API_BASE_URL}/account/profile`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
         body: JSON.stringify(profileData)
       });
       if (res.ok) return await res.json();

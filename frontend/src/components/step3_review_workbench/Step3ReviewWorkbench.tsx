@@ -1,4 +1,4 @@
-﻿import React, { useState } from 'react';
+import React, { useState } from 'react';
 import {
   CheckCircle2,
   AlertCircle,
@@ -51,7 +51,7 @@ export const Step3ReviewWorkbench: React.FC = () => {
 
   const quantityIssue = issues.find((i) => i.field === 'quantity');
   const weightIssue = issues.find((i) => i.field === 'gross_weight');
-  const hsCodeIssue = issues.find((i) => i.field === 'hs_code');
+  const sellerIssue = issues.find((i) => i.field === 'seller_name' || i.field === 'seller_company');
   const decValIssue = issues.find((i) => i.field === 'declared_value');
 
   // Filter issues
@@ -60,15 +60,51 @@ export const Step3ReviewWorkbench: React.FC = () => {
     return issue.severity === filterSeverity;
   });
 
+  const advanceToNextIssue = (actedIssueId: string, treatHsAsPendingVerification = false) => {
+    const nextOpen = issues.find(
+      (i) => i.id !== actedIssueId && i.severity !== 'passed' && i.status === 'open'
+    );
+    if (nextOpen) {
+      setSelectedIssueId(nextOpen.id);
+      return;
+    }
+    const nextNeedsVerify = issues.find(
+      (i) => i.id !== actedIssueId && i.status === 'needs_verification'
+    );
+    if (nextNeedsVerify) {
+      setSelectedIssueId(nextNeedsVerify.id);
+      return;
+    }
+    if (treatHsAsPendingVerification) {
+      setSelectedIssueId(actedIssueId);
+    }
+  };
+
   const handleAcceptFix = (issueId: string) => {
+    const target = issues.find((i) => i.id === issueId);
+    if (!target) return;
+
+    const needsManualInput =
+      target.invoiceValue === 'Not in document' ||
+      target.invoiceValue === 'Not specified in document' ||
+      target.invoiceValue === 'Not detected' ||
+      target.invoiceValue === 'Missing';
+
+    if (needsManualInput) {
+      setIsEditModalOpen(true);
+      return;
+    }
+
     acceptFix(issueId);
     setActionFeedback('✓ Fix applied! Field updated & readiness score increased.');
-    setTimeout(() => setActionFeedback(null), 3000);
+    advanceToNextIssue(issueId);
+    setTimeout(() => setActionFeedback(null), 3500);
   };
 
   const handleIgnore = (issueId: string) => {
     ignoreIssue(issueId);
-    setActionFeedback('⚠️ Issue ignored. Note required before submission.');
+    setActionFeedback('⚠️ Issue ignored (−3 pts).');
+    advanceToNextIssue(issueId);
     setTimeout(() => setActionFeedback(null), 3000);
   };
 
@@ -292,11 +328,13 @@ export const Step3ReviewWorkbench: React.FC = () => {
                       </td>
                       <td className="py-3 px-3 font-semibold text-gray-900">
                         {issue.displayName}
-                        {issue.status === 'corrected' && (
-                          <span className="ml-1.5 text-[10px] text-emerald-600">✓ corrected</span>
+                        {(issue.status === 'corrected' || issue.status === 'updated' || issue.status === 'added') && (
+                          <span className="ml-1.5 text-[10px] text-emerald-600">
+                            ✓ {issue.status}
+                          </span>
                         )}
                         {issue.status === 'ignored' && (
-                          <span className="ml-1.5 text-[10px] text-amber-700">· ignored</span>
+                          <span className="ml-1.5 text-[10px] text-amber-700">· ignored (−3 pts)</span>
                         )}
                       </td>
                       <td className="py-3 px-3 text-gray-700 font-mono">
@@ -350,32 +388,49 @@ export const Step3ReviewWorkbench: React.FC = () => {
               </div>
 
               {/* Action Buttons Row */}
-              <div className="flex items-center space-x-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => handleAcceptFix(selectedIssue.id)}
-                  className="flex-1 inline-flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-cb-gold hover:bg-cb-gold-hover text-cb-brown font-extrabold text-xs shadow-sm transition-all active:scale-95"
-                >
-                  <Check className="w-4 h-4 stroke-[2.5]" />
-                  <span>Accept fix</span>
-                </button>
+              <div className="flex flex-wrap items-center gap-2 pt-2">
+                {selectedIssue.status === 'open' && selectedIssue.severity !== 'passed' ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => handleAcceptFix(selectedIssue.id)}
+                      className="flex-1 inline-flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-cb-gold hover:bg-cb-gold-hover text-cb-brown font-extrabold text-xs shadow-sm transition-all active:scale-95"
+                    >
+                      <Check className="w-4 h-4 stroke-[2.5]" />
+                      <span>Accept fix</span>
+                    </button>
 
-                <button
-                  type="button"
-                  onClick={() => setIsEditModalOpen(true)}
-                  className="inline-flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl border border-gray-300 bg-white hover:bg-gray-50 text-gray-700 font-semibold text-xs shadow-sm transition-colors"
-                >
-                  <Edit3 className="w-3.5 h-3.5 text-gray-500" />
-                  <span>Edit manually</span>
-                </button>
+                    <button
+                      type="button"
+                      onClick={() => setIsEditModalOpen(true)}
+                      className="inline-flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl border border-gray-300 bg-white hover:bg-gray-50 text-gray-700 font-semibold text-xs shadow-sm transition-colors"
+                    >
+                      <Edit3 className="w-3.5 h-3.5 text-gray-500" />
+                      <span>Edit manually</span>
+                    </button>
 
-                <button
-                  type="button"
-                  onClick={() => handleIgnore(selectedIssue.id)}
-                  className="py-2.5 px-3 text-xs font-semibold text-gray-500 hover:text-gray-900 transition-colors"
-                >
-                  Ignore
-                </button>
+                    <button
+                      type="button"
+                      onClick={() => handleIgnore(selectedIssue.id)}
+                      className="py-2.5 px-3 text-xs font-semibold text-gray-500 hover:text-gray-900 transition-colors"
+                    >
+                      Ignore
+                    </button>
+                  </>
+                ) : (
+                  <div className="flex items-center justify-between w-full p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 font-semibold">
+                    <span>✓ Resolved ({selectedIssue.enteredValue})</span>
+                    {selectedIssue.severity !== 'passed' && (
+                      <button
+                        type="button"
+                        onClick={() => setIsEditModalOpen(true)}
+                        className="text-cb-brown underline font-bold"
+                      >
+                        Edit again
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
 
               {/* Footnote Source */}
@@ -400,7 +455,7 @@ export const Step3ReviewWorkbench: React.FC = () => {
               <FileText className="w-4 h-4 text-cb-gold-dark" />
               <h2 className="text-base font-bold text-gray-900">Invoice preview</h2>
               <span className="text-xs text-gray-500 font-mono">
-                {documents[0]?.fileName || (shipmentDetails.invoiceNumber ? `${shipmentDetails.invoiceNumber}.pdf` : 'commercial_invoice.pdf')} · Extracted View
+                {documents[0]?.fileName || shipmentDetails.invoiceNumber || 'commercial_invoice'} · Extracted View
               </span>
             </div>
             <p className="text-xs text-gray-500 mt-0.5">
@@ -502,23 +557,23 @@ export const Step3ReviewWorkbench: React.FC = () => {
               </span>
             </div>
 
-            {/* HS code box */}
+            {/* Seller / Issuer box */}
             <div
-              onClick={() => hsCodeIssue && setSelectedIssueId(hsCodeIssue.id)}
+              onClick={() => sellerIssue && setSelectedIssueId(sellerIssue.id)}
               className={`p-3 rounded-xl border-2 transition-all cursor-pointer ${
-                hsCodeIssue && selectedIssueId === hsCodeIssue.id
-                  ? 'border-red-500 bg-red-100/60 ring-2 ring-red-400 shadow-sm'
-                  : hsCodeIssue
-                  ? 'border-dashed border-red-400 bg-red-50/40 hover:bg-red-100/30'
+                sellerIssue && selectedIssueId === sellerIssue.id
+                  ? 'border-cb-gold bg-amber-100/60 ring-2 ring-cb-gold shadow-sm'
+                  : sellerIssue?.severity === 'warning' && sellerIssue?.status === 'open'
+                  ? 'border-amber-300 bg-amber-50/50 hover:bg-amber-100/40'
                   : 'border-emerald-300 bg-emerald-50/50'
               }`}
             >
-              <span className="text-[10px] font-bold text-gray-600 uppercase block">HS code</span>
-              <span className={`text-base font-extrabold ${hsCodeIssue ? 'text-red-600' : 'text-emerald-700'}`}>
-                {hsCodeIssue ? hsCodeIssue.invoiceValue : '8482.10'}
+              <span className="text-[10px] font-bold text-gray-600 uppercase block">Seller / Issuer</span>
+              <span className={`text-sm font-extrabold block truncate ${sellerIssue?.severity === 'warning' && sellerIssue?.status === 'open' ? 'text-amber-700' : 'text-emerald-700'}`}>
+                {shipmentDetails.seller || (sellerIssue?.enteredValue !== '—' ? sellerIssue?.enteredValue : 'Not in document')}
               </span>
               <span className="text-[10px] text-gray-500 block mt-0.5">
-                {hsCodeIssue ? 'Classification needed' : 'Verified'}
+                {sellerIssue?.status === 'open' && sellerIssue?.severity === 'warning' ? 'Click to add / review' : 'Verified'}
               </span>
             </div>
 
@@ -589,7 +644,12 @@ export const Step3ReviewWorkbench: React.FC = () => {
         isOpen={isEditModalOpen}
         issue={selectedIssue}
         onClose={() => setIsEditModalOpen(false)}
-        onSave={(issueId, newVal) => editManually(issueId, newVal)}
+        onSave={(issueId, newVal) => {
+          editManually(issueId, newVal);
+          setActionFeedback('✓ Value manually updated & verified! Score increased.');
+          advanceToNextIssue(issueId);
+          setTimeout(() => setActionFeedback(null), 3500);
+        }}
       />
     </div>
   );

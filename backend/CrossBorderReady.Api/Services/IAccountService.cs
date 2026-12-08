@@ -4,7 +4,7 @@ namespace CrossBorderReady.Api.Services;
 
 public interface IAccountService
 {
-    Task<AccountProfileDto> GetProfileAsync();
-    Task<AccountProfileDto> UpdateProfileAsync(AccountProfileDto updated);
+    Task<AccountProfileDto> GetProfileAsync(string? userId = null, string? userRole = null);
+    Task<AccountProfileDto> UpdateProfileAsync(AccountProfileDto updated, string? userId = null, string? userRole = null);
 }
 

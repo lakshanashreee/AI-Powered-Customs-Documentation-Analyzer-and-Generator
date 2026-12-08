@@ -1,4 +1,4 @@
-﻿import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Package, BarChart3, HelpCircle, ChevronDown, User, LogOut, Database } from 'lucide-react';
 import { useShipment } from '../../context/ShipmentContext';
 import { ApiService } from '../../services/api';
@@ -24,6 +24,10 @@ export const Header: React.FC = () => {
     };
   }, []);
 
+  const isAdmin =
+    String(authUser?.id || '').toLowerCase() === 'user-2' ||
+    String(authUser?.role || '').toLowerCase().includes('admin');
+
   const userInitials = authUser?.fullName
     ? authUser.fullName.split(' ').map((n: string) => n[0]).join('').slice(0, 2).toUpperCase()
     : 'US';
@@ -35,7 +39,14 @@ export const Header: React.FC = () => {
           {/* Brand Logo & Name */}
           <div 
             className="flex items-center space-x-3 cursor-pointer group"
-            onClick={() => { setActiveNavTab('shipments'); setStep(1); }}
+            onClick={() => {
+              if (isAdmin) {
+                setActiveNavTab('reports');
+              } else {
+                setActiveNavTab('shipments');
+                setStep(1);
+              }
+            }}
           >
             {/* Brand Emblem */}
             <div className="w-10 h-10 bg-cb-gold rounded-lg flex items-center justify-center font-extrabold text-cb-brown text-sm tracking-tighter shadow-inner transition-transform group-hover:scale-105">
@@ -67,17 +78,19 @@ export const Header: React.FC = () => {
 
           {/* Navigation Links */}
           <div className="flex items-center space-x-1 sm:space-x-3">
-            <button
-              onClick={() => setActiveNavTab('shipments')}
-              className={`flex items-center space-x-1.5 px-3 py-1.5 rounded-lg text-sm font-semibold transition-all ${
-                activeNavTab === 'shipments'
-                  ? 'bg-cb-gold text-cb-brown shadow-sm'
-                  : 'text-amber-100/90 hover:text-white hover:bg-white/10'
-              }`}
-            >
-              <Package className="w-4 h-4" />
-              <span>Shipments</span>
-            </button>
+            {!isAdmin && (
+              <button
+                onClick={() => setActiveNavTab('shipments')}
+                className={`flex items-center space-x-1.5 px-3 py-1.5 rounded-lg text-sm font-semibold transition-all ${
+                  activeNavTab === 'shipments'
+                    ? 'bg-cb-gold text-cb-brown shadow-sm'
+                    : 'text-amber-100/90 hover:text-white hover:bg-white/10'
+                }`}
+              >
+                <Package className="w-4 h-4" />
+                <span>Shipments</span>
+              </button>
+            )}
 
             <button
               onClick={() => setActiveNavTab('reports')}
@@ -88,26 +101,28 @@ export const Header: React.FC = () => {
               }`}
             >
               <BarChart3 className="w-4 h-4" />
-              <span>Reports</span>
+              <span>{isAdmin ? 'Admin Dashboard' : 'Reports'}</span>
               {activeNavTab === 'reports' && (
                 <span className="absolute -bottom-2 left-0 right-0 h-0.5 bg-cb-gold hidden sm:block" />
               )}
             </button>
 
-            <button
-              onClick={() => setActiveNavTab('help')}
-              className={`relative flex items-center space-x-1.5 px-3 py-1.5 rounded-lg text-sm font-medium transition-all ${
-                activeNavTab === 'help'
-                  ? 'bg-cb-gold text-cb-brown font-semibold shadow-sm'
-                  : 'text-amber-100/90 hover:text-white hover:bg-white/10'
-              }`}
-            >
-              <HelpCircle className="w-4 h-4" />
-              <span>Help</span>
-              {activeNavTab === 'help' && (
-                <span className="absolute -bottom-2 left-0 right-0 h-0.5 bg-cb-gold hidden sm:block" />
-              )}
-            </button>
+            {!isAdmin && (
+              <button
+                onClick={() => setActiveNavTab('help')}
+                className={`relative flex items-center space-x-1.5 px-3 py-1.5 rounded-lg text-sm font-medium transition-all ${
+                  activeNavTab === 'help'
+                    ? 'bg-cb-gold text-cb-brown font-semibold shadow-sm'
+                    : 'text-amber-100/90 hover:text-white hover:bg-white/10'
+                }`}
+              >
+                <HelpCircle className="w-4 h-4" />
+                <span>Help</span>
+                {activeNavTab === 'help' && (
+                  <span className="absolute -bottom-2 left-0 right-0 h-0.5 bg-cb-gold hidden sm:block" />
+                )}
+              </button>
+            )}
 
             {/* User Account Dropdown */}
             <div className="relative pl-2 border-l border-white/15">

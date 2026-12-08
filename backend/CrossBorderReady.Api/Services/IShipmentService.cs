@@ -16,6 +16,6 @@ public interface IShipmentService
     Task<CustomsSubmissionResponse> SubmitForClearanceAsync(string shipmentNumber, SubmitClearanceRequest? request = null);
     Task<List<PaddleOcrExtractionResponse>> GetUploadedDocumentsAsync(string shipmentNumber);
     Task<PaddleOcrExtractionResponse> RecordDocumentUploadAsync(string shipmentNumber, PaddleOcrExtractionResponse ocr);
-    Task<(int InvoicesChecked, int ErrorsFixed, int ReportsSubmitted)> GetActivityStatsAsync();
+    Task<(int InvoicesChecked, int ErrorsFixed, int ReportsSubmitted)> GetActivityStatsAsync(string? userId = null, string? userRole = null);
 }
 

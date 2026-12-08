@@ -1,390 +1,400 @@
-﻿# Comprehensive Guide to .NET Architecture, Concepts, and Implementation
+﻿# Comprehensive Guide to .NET Architecture, C# Concepts & Code Walkthrough
 
 > **Project:** CrossBorder Ready — AI-Powered Customs Documentation Analyzer & Generator  
-> **Target Framework:** `.NET 10.0` (`net10.0`)  
-> **Language Version:** C# 12 / Modern C#  
-> **Architecture Pattern:** Clean Architecture, Service-Oriented Minimal APIs, Repository Pattern, Dependency Injection (IoC)  
-> **Database:** SQLite (`Microsoft.Data.Sqlite`) with Parameterized SQL & PBKDF2 Cryptography  
+> **Backend Project:** `Backend/CrossBorderReady.Api/CrossBorderReady.Api.csproj`  
+> **Target Framework:** `.NET 10.0` (`net10.0`, compiled assembly `CrossBorderEngine`)  
+> **Language:** Modern C# (Records, Pattern Matching, Tuples, Nullable Reference Types, Async/Await)  
+> **Architecture:** ASP.NET Core Minimal APIs, Dependency Injection (IoC), Dual-SQLite Persistence (`Microsoft.Data.Sqlite`), Role-Based Data Isolation, and Resilient AI Microservice Orchestration  
 
 ---
 
 ## Table of Contents
-1. [Executive Summary & Why .NET Was Chosen](#1-executive-summary--why-net-was-chosen)
-2. [High-Level System & Project Architecture](#2-high-level-system--project-architecture)
-3. [Quantitative Overview: "How Much .NET is Used?"](#3-quantitative-overview-how-much-net-is-used)
-4. [Master Inventory of .NET Concepts Implemented](#4-master-inventory-of-net-concepts-implemented)
-   - [4.1 ASP.NET Core Minimal APIs & Web Host](#41-aspnet-core-minimal-apis--web-host)
-   - [4.2 Dependency Injection & Service Lifetimes](#42-dependency-injection--service-lifetimes)
-   - [4.3 Modern C# Language Features](#43-modern-c-language-features)
-   - [4.4 Asynchronous Programming & Concurrency](#44-asynchronous-programming--concurrency)
-   - [4.5 ADO.NET Data Access & SQLite Persistence](#45-adonet-data-access--sqlite-persistence)
-   - [4.6 Security, Cryptography & Authentication](#46-security-cryptography--authentication)
-   - [4.7 File I/O, Streaming & Multipart Document Ingestion](#47-file-io-streaming--multipart-document-ingestion)
-   - [4.8 JSON Serialization & Dynamic Data Models](#48-json-serialization--dynamic-data-models)
-   - [4.9 Microservice Proxying & Resilient HTTP](#49-microservice-proxying--resilient-http)
-   - [4.10 Domain Logic & Algorithmic Rules Engine](#410-domain-logic--algorithmic-rules-engine)
-5. [Deep Dive: File-by-File Technical Breakdown](#5-deep-dive-file-by-file-technical-breakdown)
+1. [Executive Summary & Why .NET 10 Was Chosen](#1-executive-summary--why-net-10-was-chosen)
+2. [System & Dual-Database Architecture](#2-system--dual-database-architecture)
+3. [Quantitative Overview of the .NET Backend](#3-quantitative-overview-of-the-net-backend)
+4. [Complete Inventory of .NET & C# Concepts Used](#4-complete-inventory-of-net--c-concepts-used)
+   - [4.1 Project SDK & Compiler Configuration (`.csproj`)](#41-project-sdk--compiler-configuration-csproj)
+   - [4.2 ASP.NET Core Minimal APIs, Routing & Middleware](#42-aspnet-core-minimal-apis-routing--middleware)
+   - [4.3 Dependency Injection (IoC) & Service Lifetimes](#43-dependency-injection-ioc--service-lifetimes)
+   - [4.4 Modern C# Language Features](#44-modern-c-language-features)
+   - [4.5 Asynchronous Programming, Tasks & Concurrency](#45-asynchronous-programming-tasks--concurrency)
+   - [4.6 ADO.NET (`Microsoft.Data.Sqlite`) & Dual-Database Design](#46-adonet-microsoftdatasqlite--dual-database-design)
+   - [4.7 Cryptography, Authentication & Role-Based Access Control](#47-cryptography-authentication--role-based-access-control)
+   - [4.8 File I/O, Streaming, Compression & XML Parsing](#48-file-io-streaming-compression--xml-parsing)
+   - [4.9 JSON Serialization (`System.Text.Json`) & Hybrid Storage](#49-json-serialization-systemtextjson--hybrid-storage)
+   - [4.10 Resilient HTTP Proxying & Multi-Tier AI Fallback](#410-resilient-http-proxying--multi-tier-ai-fallback)
+   - [4.11 Compliance Rule Engine & Readiness Scoring](#411-compliance-rule-engine--readiness-scoring)
+5. [Complete API Endpoint Catalog (25 Endpoints)](#5-complete-api-endpoint-catalog-25-endpoints)
+6. [File-by-File Code Explanation](#6-file-by-file-code-explanation)
+   - [`CrossBorderReady.Api.csproj`](#crossborderreadyapicsproj)
    - [`Program.cs`](#programcs)
-   - [`DatabaseInitializer.cs`](#databaseinitializercs)
-   - [`CustomsComplianceEngine.cs` & `ICustomsRuleEngine.cs`](#customscomplianceenginecs--icustomsruleenginecs)
-   - [`PaddleOcrExtractionService.cs` & `IOcrExtractionService.cs`](#paddleocrextractionservicecs--iocrextractionservicecs)
-   - [`QwenComplianceService.cs` & `IQwenReasoningService.cs`](#qwencomplianceservicecs--iqwenreasoningservicecs)
-   - [`ShipmentService.cs` & `IShipmentService.cs`](#shipmentservicecs--ishipmentservicecs)
-   - [`ReportService.cs` & `IReportService.cs`](#reportservicecs--ireportservicecs)
-   - [`AuthService.cs` & `IAuthService.cs`](#authservicecs--iauthservicecs)
-   - [`AccountService.cs` & `IAccountService.cs`](#accountservicecs--iaccountservicecs)
-   - [`AiChatService.cs` & `IAiChatService.cs`](#aichatservicecs--iaichatservicecs)
-   - [Model Definitions (`ShipmentModels.cs`, `AccountModels.cs`, `ReportModels.cs`, `ChatModels.cs`)](#model-definitions)
-6. [Assessment & Technical Viva Interview Prep Guide](#6-assessment--technical-viva-interview-prep-guide)
+   - [`Data/DatabaseInitializer.cs`](#datadatabaseinitializercs)
+   - [`Models/ShipmentModels.cs`](#modelsshipmentmodelscs)
+   - [`Models/ReportModels.cs`](#modelsreportmodelscs)
+   - [`Models/AccountModels.cs`](#modelsaccountmodelscs)
+   - [`Models/ChatModels.cs`](#modelschatmodelscs)
+   - [`Services/AuthService.cs` & `IAuthService.cs`](#servicesauthservicecs--iauthservicecs)
+   - [`Services/AccountService.cs` & `IAccountService.cs`](#servicesaccountservicecs--iaccountservicecs)
+   - [`Services/ReportService.cs` & `IReportService.cs`](#servicesreportservicecs--ireportservicecs)
+   - [`Services/ShipmentService.cs` & `IShipmentService.cs`](#servicesshipmentservicecs--ishipmentservicecs)
+   - [`Services/PaddleOcrExtractionService.cs` & `IOcrExtractionService.cs`](#servicespaddleocrextractionservicecs--iocrextractionservicecs)
+   - [`Services/QwenComplianceService.cs` & `IQwenReasoningService.cs`](#servicesqwencomplianceservicecs--iqwenreasoningservicecs)
+   - [`Services/CustomsComplianceEngine.cs` & `ICustomsRuleEngine.cs`](#servicescustomscomplianceenginecs--icustomsruleenginecs)
+   - [`Services/AiChatService.cs` & `IAiChatService.cs`](#servicesaichatservicecs--iaichatservicecs)
+7. [Official Demo & Technical Viva Q&A](#7-official-demo--technical-viva-qa)
 
 ---
 
-## 1. Executive Summary & Why .NET Was Chosen
+## 1. Executive Summary & Why .NET 10 Was Chosen
 
-In customs brokerage and international supply chain systems (such as those handling DHL, FedEx, or international carriers, or national customs systems like US CBP ACE or UK HMRC CDS), performance, memory safety, statutory accuracy, and cryptographic compliance are non-negotiable. 
+CrossBorder Ready processes commercial shipping invoices, runs AI/compliance checks, tracks shipment corrections, enforces user-vs-admin data isolation, and persists auditable validation reports. **.NET 10 (`net10.0`)** serves as the core backend server running on `http://localhost:5000` (`CrossBorderEngine.exe`).
 
-**.NET 10** was selected as the backend backbone for the following key engineering advantages:
+Key engineering reasons for using .NET 10:
 
-1. **Ultra-Low Latency Minimal APIs**: Eliminates MVC reflection overhead, providing fast routing and low memory footprint for document uploads and compliance scoring.
-2. **Type Safety & Statutory Precision**: Uses strict value records and decimal types (`decimal`) for commercial valuation and tariff calculations, avoiding floating-point rounding errors.
-3. **Enterprise Asynchronous Pipelines**: Full asynchronous I/O (`async`/`await`, `CancellationToken`, streaming `StreamReader`) ensures that heavy document uploads do not block web server thread pools.
-4. **Resilient Microservice Orchestration**: Seamlessly coordinates upstream computer vision (`PaddleOCR`) and generative reasoning (`Qwen`) models with local offline fallback engines.
-5. **Zero-Overhead Thread-Safe In-Memory Caching**: Leverages `System.Collections.Concurrent` for lock-free session state across multi-step wizard screens.
-6. **Embedded Relational Storage**: Direct SQLite integration via `Microsoft.Data.Sqlite` provides self-contained ACID transactions with parameterized security without requiring heavy external database services.
+1. **Low-Latency Minimal APIs**: Routes HTTP requests directly via lambda delegates in `Program.cs` without MVC controller reflection overhead.
+2. **Financial & Measurement Precision (`decimal`)**: Uses exact base-10 `decimal` types for declared invoice totals, subtotals, quantities, and cargo weights rather than binary floating-point types.
+3. **Thread-Safe Session Concurrency**: Uses `ConcurrentDictionary<string, T>` in `ShipmentService` so concurrent document uploads, validations, and issue edits stay lock-free and race-free.
+4. **Native Zero-Bloat Document Parsing**: Uses built-in .NET `System.IO.Compression.ZipArchive`, `System.Xml.Linq.XDocument`, and `StreamReader` to read `.docx`, `.xlsx`, `.csv`, `.tsv`, `.txt`, `.json`, and raw `.pdf` streams even when upstream Python AI services are offline.
+5. **Cryptographic & SQL Security**: Implements PBKDF2-HMAC-SHA256 (`100,000` iterations) with constant-time comparison (`CryptographicOperations.FixedTimeEquals`) and strictly parameterized ADO.NET queries (`Microsoft.Data.Sqlite`).
+6. **Clean Dual-Database Isolation**: Physically separates operational users (`crossborder_users.db`) from admin oversight (`crossborder_admin.db`), preserving user-deleted reports in the admin archive while allowing true permanent admin deletion across both databases.
 
 ---
 
-## 2. High-Level System & Project Architecture
+## 2. System & Dual-Database Architecture
 
 ```
-[ Frontend: React 18 + Vite SPA ]
+[ Frontend: React + TypeScript + Vite SPA ]
              │
-             │ HTTPS / JSON & Multipart Form Data (CORS: 5173 -> 5000)
+             │ HTTP/JSON & Multipart FormData + Identity Headers
+             │ (X-User-Id, X-User-Role, X-User-Name -> http://localhost:5000)
              ▼
-┌────────────────────────────────────────────────────────────────────────┐
-│                        ASP.NET Core Minimal APIs                       │
-│                        (backend/CrossBorderReady.Api)                  │
-├────────────────────────────────────────────────────────────────────────┤
-│  Routing & HTTP Pipeline:                                              │
-│    • /api/auth/*     • /api/ocr/*       • /api/qwen/*                  │
-│    • /api/shipments/* • /api/reports/*   • /api/chat/*  • /api/account/*│
-├────────────────────────────────────────────────────────────────────────┤
-│  Dependency Injection Container (IoC):                                  │
-│    ├── IAuthService               ──> AuthService                      │
-│    ├── IOcrExtractionService      ──> PaddleOcrExtractionService       │
-│    ├── ICustomsRuleEngine         ──> CustomsComplianceEngine          │
-│    ├── IQwenReasoningService      ──> QwenComplianceService            │
-│    ├── IShipmentService           ──> ShipmentService                  │
-│    ├── IReportService             ──> ReportService                    │
-│    ├── IAccountService            ──> AccountService                   │
-│    └── IAiChatService             ──> AiChatService                    │
-├────────────────────────────────────────────────────────────────────────┤
-│  Domain & Core Business Logic:                                         │
-│    • WCO 6-digit Harmonized Tariff Schedule Classification             │
-│    • Pure Customs Clearance Rules Engine (Statutory Validation)        │
-│    • Document Stream Parsing & Regex Field Extraction                  │
-│    • Dynamic Clearance Readiness Metric Calculator (0-100)             │
-│    • Audit Trail Exception Logging & Reason Tracking                   │
-├────────────────────────────────────────────────────────────────────────┤
-│  Data Access & Cryptography Layer:                                     │
-│    • Microsoft.Data.Sqlite (crossborder.db)                            │
-│    • Parameterized SQL Commands (Anti-SQLi)                            │
-│    • PBKDF2 / SHA-256 Key Derivation with Secure Salt                  │
-│    • ConcurrentDictionary<string, T> Lock-Free Thread-Safe Cache       │
-└────────────────────────────────────────────────────────────────────────┘
+┌────────────────────────────────────────────────────────────────────────────┐
+│                   ASP.NET Core 10 Minimal API Host (Program.cs)            │
+│   Swagger (/swagger) · CORS (AllowReactApp) · Custom HttpClientDefaults    │
+├────────────────────────────────────────────────────────────────────────────┤
+│   8 Singleton Domain Services Registered via Dependency Injection (IoC):   │
+│     • IAuthService           -> AuthService                                │
+│     • IAccountService        -> AccountService                             │
+│     • IReportService         -> ReportService                              │
+│     • IShipmentService       -> ShipmentService                            │
+│     • IOcrExtractionService  -> PaddleOcrExtractionService                 │
+│     • IQwenReasoningService  -> QwenComplianceService                      │
+│     • ICustomsRuleEngine     -> CustomsComplianceEngine                    │
+│     • IAiChatService         -> AiChatService                              │
+├────────────────────────────────────────────────────────────────────────────┤
+│   Upstream AI Services (with 30s/35s CancellationToken & C# Fallbacks):    │
+│     • Python FastAPI OCR  (http://127.0.0.1:8000/ocr)                      │
+│     • Python FastAPI Qwen (http://127.0.0.1:8000/qwen/analyze & /qwen/chat)│
+│     • Direct Ollama GPU   (http://localhost:11434/api/chat, crossborder-qwen)
+├────────────────────────────────────────────────────────────────────────────┤
+│                     Dual SQLite Persistence Layer                          │
+│                                                                            │
+│   ┌─────────────────────────────────┐  ┌─────────────────────────────────┐ │
+│   │      crossborder_users.db       │  │      crossborder_admin.db       │ │
+│   ├─────────────────────────────────┤  ├─────────────────────────────────┤ │
+│   │ • Users (2 creds: user-1,user-3)│  │ • AdminAccounts (1 cred: user-2)│ │
+│   │ • ShipperProfiles (read-only)   │  │ • AdminReports (Master Vault)   │ │
+│   │ • ValidationReports (active)    │  │   - Active & "Deleted by User"  │ │
+│   │ • FaqItems (Help FAQs)          │  │   - Permanent Admin Delete sync │ │
+│   └─────────────────────────────────┘  └─────────────────────────────────┘ │
+└────────────────────────────────────────────────────────────────────────────┘
 ```
 
 ---
 
-## 3. Quantitative Overview: "How Much .NET is Used?"
+## 3. Quantitative Overview of the .NET Backend
 
-| Metric | Measurement | Description |
+| Metric | Verified Value | Details |
 | :--- | :--- | :--- |
-| **Target Framework** | `.NET 10.0` | Latest LTS/Current high-performance runtime |
-| **C# Source Files** | **17 C# Files** | Spanning Data, Models, Services, and Host |
-| **Lines of C# Code** | **~2,400+ LOC** | Pure C# code written from scratch |
-| **REST Endpoints Exposed** | **17 HTTP Endpoints** | Covering Ingestion, AI Reasoning, Shipments, Reports, Auth, Profile |
-| **Domain Interfaces** | **8 Interfaces** | Fully abstracted for loose coupling and testability |
-| **Data Transfer Objects (DTOs)** | **24 `record` types** | Immutable models with value semantics |
-| **Database Tables Managed** | **3 Relational Tables** | `Users`, `ShipperProfiles`, `ValidationReports` |
-| **NuGet Packages** | `Microsoft.Data.Sqlite`, `Swashbuckle.AspNetCore` | Minimal dependencies, avoiding bloat |
+| **Target Framework** | `.NET 10.0` (`net10.0`) | Built with `Microsoft.NET.Sdk.Web` as `CrossBorderEngine` |
+| **C# Source Files** | **22 `.cs` files** | `Program.cs`, `DatabaseInitializer.cs`, 4 model files, 8 interfaces, 8 services |
+| **Total C# Code Size** | **4,226 lines** | Hand-written backend, rules, parsers, dual-DB logic, and AI orchestration |
+| **Minimal API Endpoints** | **25 HTTP endpoints** | Health, FAQs, Auth, OCR, Qwen, Shipments, Reports (+ Bulk Delete), Account, Chat |
+| **Service Interfaces** | **8 interfaces** | All registered as Singletons in `Program.cs` |
+| **DTO Types** | **27 `record`s + 4 `class`es** (`Models/*.cs`) | Immutable `record`s for API/domain state + mutable DTO classes for `AccountProfile` binding (plus `DbStatusResult` in `Data/`) |
+| **SQLite Databases** | **2 separate `.db` files** | `crossborder_users.db` (4 tables) and `crossborder_admin.db` (2 tables) |
+| **NuGet Dependencies** | **2 packages** | `Microsoft.Data.Sqlite` (`11.0.0`), `Swashbuckle.AspNetCore` (`10.3.1`) |
 
 ---
 
-## 4. Master Inventory of .NET Concepts Implemented
+## 4. Complete Inventory of .NET & C# Concepts Used
 
-### 4.1 ASP.NET Core Minimal APIs & Web Host
-- **`WebApplicationBuilder` and `WebApplication`**: Replaces legacy `Startup.cs` with the top-level builder pattern.
-- **Route Mapping via Extension Methods**: Uses `app.MapGet()`, `app.MapPost()`, `app.MapPut()` with lambda route handlers.
-- **Parameter Binding**:
-  - `[FromBody]` for incoming JSON payloads (`ShipmentDetailsDto`, `LoginRequest`).
-  - `[FromQuery]` for query string filtering (`string? search`, `string? status`).
-  - Route Parameters (`/api/shipments/{id}`) bound automatically as string method arguments.
-  - Dependency Injection Parameter Binding (e.g. `(string id, IShipmentService service)` auto-resolves from container).
-- **Typed HTTP Results (`Results.<T>`)**:
-  - `Results.Ok(data)` (HTTP 200)
-  - `Results.NotFound(new { Message = ... })` (HTTP 404)
-  - `Results.BadRequest(new { Error = ... })` (HTTP 400)
-  - `Results.Json(obj, statusCode: 401)` (HTTP 401 Unauthorized)
-  - `Results.File(bytes, "text/csv", fileName)` for CSV export streaming
-- **OpenAPI / Swagger Generation**: Fluent endpoint metadata using `.WithName(...)` and `.WithTags(...)`.
-- **CORS Middleware**: Explicit cross-origin resource sharing policy (`AllowReactApp`) configured for Vite dev server (`http://localhost:5173`).
+### 4.1 Project SDK & Compiler Configuration (`.csproj`)
+Configured in `Backend/CrossBorderReady.Api/CrossBorderReady.Api.csproj`:
+- **`<Project Sdk="Microsoft.NET.Sdk.Web">`**: Pulls in the ASP.NET Core shared framework (Kestrel web server, routing, DI, logging, configuration, JSON, HTTP client factory).
+- **`<TargetFramework>net10.0</TargetFramework>`**: Compiles against .NET 10.
+- **`<Nullable>enable</Nullable>`**: Enables compiler static null-flow analysis across all C# files, distinguishing `string` (non-null) from `string?` (nullable).
+- **`<ImplicitUsings>enable</ImplicitUsings>`**: Automatically imports standard namespaces (`System`, `System.Collections.Generic`, `System.IO`, `System.Linq`, `System.Net.Http`, `System.Threading`, `Microsoft.AspNetCore.Builder`, etc.).
+- **`<AssemblyName>CrossBorderEngine</AssemblyName>`**: Names the compiled executable/DLL `CrossBorderEngine.exe` / `CrossBorderEngine.dll`.
+
+### 4.2 ASP.NET Core Minimal APIs, Routing & Middleware
+Implemented in `Program.cs`:
+- **Top-Level Statements & Builder Pattern**: `WebApplication.CreateBuilder(args)` and `var app = builder.Build();` replace legacy `Startup.cs`.
+- **Configuration Layering**: Calls `builder.Configuration.AddJsonFile(Path.Combine(AppContext.BaseDirectory, "appsettings.json"), optional: true, reloadOnChange: true)` so AI endpoints load reliably whether launched via `dotnet run` or `dotnet CrossBorderEngine.dll`.
+- **Explicit Host Binding**: `builder.WebHost.UseUrls("http://localhost:5000")`.
+- **Middleware Pipeline**:
+  - `app.UseSwagger()` & `app.UseSwaggerUI(...)` exposing interactive OpenAPI documentation at `/swagger`.
+  - `app.UseCors("AllowReactApp")` configured with `policy.SetIsOriginAllowed(_ => true).AllowAnyHeader().AllowAnyMethod()` so React clients on any local Vite/React port can call endpoints with custom `X-User-*` headers and `DELETE`/`PUT` verbs.
+- **Parameter & Header Binding**:
+  - Route parameters: `app.MapGet("/api/shipments/{id}", ...)`
+  - Query parameters: `[FromQuery] string? search`, `[FromQuery] string? userId`
+  - JSON body binding: `[FromBody] LoginRequest request`
+  - Multipart file binding: `IFormFile document` (with `.DisableAntiforgery()` on `/api/ocr/extract` for SPA multipart uploads)
+  - Raw `HttpContext` inspection: Reading `context.Request.Headers["X-User-Id"]`, `"X-User-Role"`, `"X-User-Name"`, and fallback manual `StreamReader` JSON deserialization inside `/api/shipments/{id}/submit` and `/api/account/profile`.
+- **Typed `IResult` Responses (`Results.*`)**:
+  - `Results.Ok(...)` (200), `Results.BadRequest(...)` (400), `Results.Json(..., statusCode: 401)` (401), `Results.NotFound(...)` (404), `Results.File(bytes, "text/csv", filename)` (binary/CSV download).
+- **Endpoint Metadata**: Fluent `.WithName(...)` and `.WithTags(...)` for Swagger grouping.
+
+### 4.3 Dependency Injection (IoC) & Service Lifetimes
+- **Constructor Injection**: Every service declares interface dependencies in its constructor (`ShipmentService` receives `IQwenReasoningService`, `IReportService`, `ILogger<ShipmentService>`; `AccountService` receives `ILogger<AccountService>`, `IShipmentService`; `QwenComplianceService` receives `HttpClient`, `ICustomsRuleEngine`, `ILogger<QwenComplianceService>`, `IConfiguration`).
+- **Singleton Lifetime (`AddSingleton<TInterface, TImpl>`)**: All 8 domain services are registered as singletons in `Program.cs` so in-memory caches (`_userReports`, `_adminReports`, `_shipments`, `_issues`) persist cleanly across requests while persisting authoritative records to SQLite.
+- **`IHttpClientFactory` & Proxy Bypass**: `builder.Services.AddHttpClient()` paired with `HttpClient.DefaultProxy = new WebProxy()` and `ConfigureHttpClientDefaults(http => http.ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { UseProxy = false }))` prevents system/corporate HTTP proxies from intercepting local `127.0.0.1:8000` (FastAPI) or `localhost:11434` (Ollama) traffic.
+
+### 4.4 Modern C# Language Features
+1. **Positional `record` Types (27 across `Models/*.cs`, plus `DbStatusResult` in `Data/`)**:
+   - Compiler-synthesized immutable properties, constructors, value-based `Equals`/`GetHashCode`, `ToString()`, and deconstruction (e.g., `ShipmentDetailsDto`, `ValidationIssueDto`, `ReportItemDto`, `SubmitClearanceRequest`, `AuthResponse`, `AiChatRequest`).
+2. **Mutable Reference `class` DTOs with Property Initializers**:
+   - `PersonalInfoDto`, `CompanyShipperDetailsDto`, `ValidationPreferencesDto`, `AccountProfileDto` in `AccountModels.cs` use `class` with default values and a parameterless constructor so `System.Text.Json` deserializes partial account updates safely without missing required positional parameters.
+3. **Non-Destructive Mutation (`with` expressions)**:
+   - Used extensively when updating immutable `record`s without mutating existing references:
+     - `issueList[issueIndex] = current with { Status = "corrected", EnteredValue = resolvedValue, IsBlocking = false };` (`ShipmentService.cs`)
+     - `_adminReports[adminIdx] = _adminReports[adminIdx] with { IsDeletedByUser = true, UserLifecycleStatus = lifecycleLabel, DeletedByUserAt = deletedAt };` (`ReportService.cs`)
+     - `var enrichedReq = request with { UserId = resolvedUserId, UserRole = resolvedUserRole };` (`Program.cs`)
+4. **Value Tuples & Deconstruction**:
+   - Multiple return values without wrapper classes:
+     - `EvaluateCompliance(...)` returns `(int ReadinessScore, int CriticalCount, int WarningsCount, int PassedCount, List<ValidationIssueDto> Issues)`
+     - `HashPassword(...)` returns `(string Hash, string Salt)`
+     - `GetActivityStatsAsync(...)` returns `(int InvoicesChecked, int ErrorsFixed, int ReportsSubmitted)`
+5. **Switch Expressions & Pattern Matching**:
+   - Currency symbol resolution in `CustomsComplianceEngine.FormatMoney`:
+     ```csharp
+     string sym = c switch
+     {
+         "INR" => "₹",
+         "GBP" => "£",
+         "EUR" => "€",
+         "JPY" or "CNY" => "¥",
+         "USD" or "CAD" or "AUD" or "SGD" => "$",
+         _ => ""
+     };
+     ```
+   - `is` patterns (`else if (id is "faq-3" or "faq-4")`, `if (st is "corrected" or "updated" or "added")`).
+6. **Index & Range Operators (`^`, `..`)**:
+   - `w[1..]` in `PaddleOcrExtractionService.NormalizeLabel` to capitalize words cleanly.
+7. **Null Safety & Coalescing (`?`, `??`, `??=`)**:
+   - `issueList ??= new List<ValidationIssueDto>();`, `reader.IsDBNull(i) ? "" : reader.GetString(i)`.
+8. **Verbatim Multi-line Strings (`@"..."`) & String Interpolation (`$"..."`)**:
+   - Clean parameterized SQL statements across `DatabaseInitializer`, `ReportService`, `AuthService`, and `AccountService`.
+
+### 4.5 Asynchronous Programming, Tasks & Concurrency
+- **Task-Based Asynchronous Pattern (`async`/`await`)**: Database I/O (`OpenAsync`, `ExecuteReaderAsync`, `ReadAsync`, `ExecuteNonQueryAsync`), HTTP calls (`PostAsJsonAsync`, `ReadFromJsonAsync`), and stream reading (`ReadLineAsync`) release worker threads while awaiting I/O.
+- **`Task.FromResult<T>(...)`**: Used on synchronous in-memory methods (`GetShipmentAsync`, `RunAiValidationAsync` helpers, `GetReportsAsync`) to satisfy async interface contracts without state-machine allocation overhead.
+- **Linked `CancellationTokenSource` Timeouts**:
+  - `using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken); cts.CancelAfter(TimeSpan.FromSeconds(30));` (or `35` seconds in `AiChatService`) ensures HTTP requests abort cleanly if either the caller disconnects or an AI microservice hangs.
+- **Lock-Free Thread-Safe Collections (`ConcurrentDictionary<string, T>`)**:
+  - `ShipmentService` stores `_shipments`, `_documents`, `_issues`, `_auditTrails`, `_exceptionNotes`, and `_submittedStatus` in `ConcurrentDictionary` instances using atomic `TryGetValue` and `GetOrAdd`.
+- **`Random.Shared`**: Thread-safe built-in PRNG used in `ShipmentService.SubmitForClearanceAsync` (`Random.Shared.Next(10, 99)`).
+
+### 4.6 ADO.NET (`Microsoft.Data.Sqlite`) & Dual-Database Design
+Instead of a heavy ORM, the backend uses direct **`Microsoft.Data.Sqlite`** ADO.NET (`SqliteConnection`, `SqliteCommand`, `SqliteDataReader`, `SqliteParameter`):
+
+- **Deterministic Cleanup (`using var`)**: Every connection, command, and data reader implements `IDisposable` and is scoped with `using var` declarations.
+- **SQL Injection Prevention**: Zero string concatenation of user input into SQL. Every query binds values strictly with `cmd.Parameters.AddWithValue("@Param", value)`.
+- **Physical Dual-Database Segregation (`DatabaseInitializer.cs`)**:
+  1. **`crossborder_users.db`** (`UsersConnectionString`):
+     - `Users`: stores ONLY the **2 operational user accounts** (`user-1` Customs Shipper Lead, `user-3` Licensed Customs Broker), including `PhoneNumber`, `PreferredLanguage`, `TimeZone`.
+     - `ShipperProfiles`: stores admin-verified, read-only company/shipper tax & registration records (`BrokerAccountNumber`, `EoriNumber`, `Ein`, `IecGstNumber`, `DefaultCurrency`, `DefaultIncoterms`, `DefaultCountryOfOrigin`) linked via `UserId`.
+     - `ValidationReports`: stores ONLY active reports visible to users (`CreatedByUserId`, `CreatedByUserName`, `CreatedByRole`).
+     - `FaqItems`: stores Help & Support FAQs.
+  2. **`crossborder_admin.db`** (`AdminConnectionString`):
+     - `AdminAccounts`: stores ONLY the **1 Admin Officer account** (`user-2` / `admin@crossborder.io`).
+     - `AdminReports`: master oversight archive storing every report ever submitted, plus lifecycle tracking columns (`IsDeletedByUser`, `UserLifecycleStatus`, `DeletedByUserAt`).
+- **Report Lifecycle Rules (`ReportService.cs`)**:
+  - **Submit**: Persists to both `ValidationReports` (`crossborder_users.db`) and `AdminReports` (`crossborder_admin.db`, `IsDeletedByUser = 0`, `UserLifecycleStatus = 'Active'`).
+  - **User Delete (Single or Bulk)**: Hard-deletes from `ValidationReports` (`crossborder_users.db`) so it vanishes from the user's dashboard, while updating `AdminReports` (`crossborder_admin.db`) to `IsDeletedByUser = 1`, `UserLifecycleStatus = 'Deleted by <UserName>'`, `DeletedByUserAt = '<timestamp>'`.
+  - **Admin Delete (Single or Bulk)**: Hard-deletes from BOTH `AdminReports` (`crossborder_admin.db`) and `ValidationReports` (`crossborder_users.db`), permanently removing it from both Admin and User dashboards.
+- **Dynamic Schema Auto-Migration & Legacy Upgrade**:
+  - Inspects `PRAGMA table_info(...)` on startup and issues idempotent `ALTER TABLE ... ADD COLUMN ...` statements.
+  - `MigrateFromLegacySingleDbIfNeeded()` automatically migrates prior data from `crossborder.db` if the separated databases are newly initialized.
+  - Configures `PRAGMA journal_mode = WAL;` and `PRAGMA foreign_keys = ON;`.
+
+### 4.7 Cryptography, Authentication & Role-Based Access Control
+Implemented across `DatabaseInitializer.cs`, `AuthService.cs`, `AccountService.cs`, `ReportService.cs`, and `AiChatService.cs`:
+- **Password Hashing**: `HashPassword(string password)` generates a 16-byte (`128-bit`) salt via `RandomNumberGenerator.GetBytes(16)` and derives a 32-byte (`256-bit`) key via `Rfc2898DeriveBytes.Pbkdf2(Encoding.UTF8.GetBytes(password), saltBytes, 100_000, HashAlgorithmName.SHA256, 32)`.
+- **Constant-Time Verification**: `VerifyPassword` uses `CryptographicOperations.FixedTimeEquals(hashBytes, Convert.FromBase64String(storedHash))` to neutralize timing side-channel attacks.
+- **Dual-Database Auth Routing (`AuthService.cs`)**: `LoginAsync` checks `AdminAccounts` in `crossborder_admin.db` first, then `Users` in `crossborder_users.db`.
+- **Header-Based Identity & Ownership Scoping**:
+  - Requests carry `X-User-Id`, `X-User-Role`, and `X-User-Name` (with query/body fallbacks).
+  - `IsAdminUser(userId, userRole)` identifies `user-2` or `"Admin"` roles.
+  - Non-admin users can only list, view, delete, or query (via AI chat) reports matching `CreatedByUserId == userId`.
+  - **Admin-Verified Lock**: `AccountService.UpdateProfileAsync` updates only editable personal info (`FullName`, `JobTitle`, `PhoneNumber`, `PreferredLanguage`, `TimeZone`) for the authenticated `@UserId`; `Email` and `ShipperProfiles` cannot be modified by users, and Admin Officer (`user-2`) has no `ShipperProfiles` record.
+
+### 4.8 File I/O, Streaming, Compression & XML Parsing
+Implemented in `PaddleOcrExtractionService.cs` (no external Office/PDF NuGet dependencies):
+- **`IFormFile.OpenReadStream()`**: Streams uploaded files directly without saving raw uploads to disk.
+- **`StreamReader.ReadLineAsync(ct)`**: Line-by-line async ingestion for `.csv`, `.tsv`, `.txt`, and `.json`.
+- **Native OpenXML Parsing (`ZipArchive` + `XDocument`)**:
+  - `.docx`: Opens `word/document.xml` from `ZipArchive` and reads `w:p` / `w:t` XML elements via LINQ to XML (`XNamespace`).
+  - `.xlsx`: Reads `xl/sharedStrings.xml` and `xl/worksheets/sheet1.xml` to reconstruct CSV-style rows natively.
+- **PDF Token Extraction**: Reads PDF streams with `Encoding.Latin1` and extracts parenthesized literal text tokens via regex.
+- **CSV Quote-Aware State Machine**: `ParseCsvLine` handles quoted fields containing embedded commas without splitting incorrectly.
+
+### 4.9 JSON Serialization (`System.Text.Json`) & Hybrid Storage
+- **HTTP JSON Helpers**: `PostAsJsonAsync` and `ReadFromJsonAsync<T>` with `PropertyNameCaseInsensitive = true`.
+- **DOM Inspection (`JsonDocument`)**: `AiChatService` parses raw Ollama `/api/chat` JSON dynamically (`doc.RootElement.TryGetProperty("message", ...)`).
+- **Hybrid Relational + JSON Columns**: `ReportService` serializes/deserializes `List<string>` (`DetectedIssuesJson`, `SuggestedCorrectionsJson`) and `List<AuditRecordDto>` (`AuditRecordsJson`) in SQLite, and `AiChatService` builds `[REPORTS_JSON]` using `JavaScriptEncoder.UnsafeRelaxedJsonEscaping`.
+
+### 4.10 Resilient HTTP Proxying & Multi-Tier AI Fallback
+- **2-Tier Extraction (`PaddleOcrExtractionService`)**: Calls FastAPI `/ocr` (`MultipartFormDataContent` + `StreamContent`) with 30s timeout -> falls back to native C# stream/OpenXML/PDF extraction.
+- **2-Tier Compliance Analysis (`QwenComplianceService`)**: Calls FastAPI `/qwen/analyze` with 30s timeout -> falls back to C# `ICustomsRuleEngine`.
+- **3-Tier AI Chatbot (`AiChatService`)**:
+  1. Python FastAPI AI RAG engine (`http://127.0.0.1:8000/qwen/chat`) with enriched SQLite context.
+  2. Direct Ollama GPU inference (`http://localhost:11434/api/chat`, model `crossborder-qwen`).
+  3. Built-in C# regex/context emergency fallback (`BuildEmergencyFallback`) so the UI never breaks if both Python and Ollama are stopped.
+
+### 4.11 Compliance Rule Engine & Readiness Scoring
+Implemented in `CustomsComplianceEngine.cs`, `ShipmentService.cs`, and `QwenComplianceService.cs`:
+- Evaluates **Declared Value & Native Currency**, **Gross Weight**, **Quantity**, **Exporter / Seller**, **Consignee / Buyer**, **Origin & Destination Route (Zero Default Country Assumptions)**, and **Dynamic Unstructured Attributes** (`allFields`).
+- **HS Code Validation Excluded by Design**: Removed from active error/warning deductions because most real-world sample invoices/receipts omit tariff codes (`RecommendedHsCode` returns `"N/A"` / `"HS validation disabled by design"`).
+- **Unified Readiness Score Formula** (aligned across `CustomsComplianceEngine`, `ShipmentService`, and React frontend):
+  $$\text{ReadinessScore} = \operatorname{Clamp}\big(100 - (\text{CriticalOpen} \times 20) - (\text{WarningsOpenOrNeedsVerify} \times 6) - (\text{Ignored} \times 3),\ 10,\ 100\big)$$
 
 ---
 
-### 4.2 Dependency Injection & Service Lifetimes
-- **Inversion of Control (IoC)**: Every service implements an interface, ensuring full decoupling.
-- **Service Lifetimes**:
-  - `builder.Services.AddSingleton<TInterface, TImplementation>()`: Used for stateful in-memory cache services (`ShipmentService`, `ReportService`) and stateless rules engines (`CustomsComplianceEngine`).
-- **Constructor Injection**: All services declare their dependencies in primary or standard constructors (e.g., `ShipmentService(IQwenReasoningService, IReportService, ILogger<ShipmentService>)`).
-- **`IHttpClientFactory`**: Registered via `builder.Services.AddHttpClient()` to handle socket exhaustion and DNS refresh issues when calling upstream AI endpoints.
+## 5. Complete API Endpoint Catalog (25 Endpoints)
+
+| Group | Method & Route | Purpose |
+| :--- | :--- | :--- |
+| **System** | `GET /api/health` | Verifies both `crossborder_users.db` and `crossborder_admin.db`, table list, user count, and report count |
+| **Help** | `GET /api/help/faqs` | Returns FAQ records from `FaqItems` in `crossborder_users.db` |
+| **Authentication** | `POST /api/auth/login` | PBKDF2 SHA-256 login against `AdminAccounts` (`crossborder_admin.db`) & `Users` (`crossborder_users.db`) |
+| **Authentication** | `GET /api/auth/users` | Lists registered accounts across both databases |
+| **OCR Pipeline** | `POST /api/ocr/extract` | Multipart `IFormFile` ingestion -> FastAPI OCR or native C# parser; records document in `ShipmentService` |
+| **AI Reasoning** | `POST /api/qwen/analyze` | Saves shipment details & runs Qwen / `CustomsComplianceEngine` validation |
+| **Shipments** | `GET /api/shipments/{id}` | Gets current in-memory shipment draft |
+| **Shipments** | `POST /api/shipments` | Saves/updates `ShipmentDetailsDto` |
+| **Shipments** | `POST /api/shipments/{id}/validate` | Re-runs validation analysis for a shipment |
+| **Shipments** | `POST /api/shipments/{id}/apply-fix` | Marks an issue `"corrected"`, updates shipment totals/weights, logs audit trail, recalculates score |
+| **Shipments** | `POST /api/shipments/{id}/edit-field` | Applies a manual user edit to an issue & syncs shipment/audit records |
+| **Shipments** | `POST /api/shipments/{id}/ignore-issue` | Marks an issue `"ignored"` (-3 pts) with optional note |
+| **Shipments** | `POST /api/shipments/{id}/exception-note` | Attaches an exception reason note to audit trail |
+| **Shipments** | `GET /api/shipments/{id}/audit` | Returns audit trail records for the shipment |
+| **Shipments** | `POST /api/shipments/{id}/submit` | Generates sequential `RPT-N`, binds creator `X-User-*`, persists to both Users DB & Admin DB |
+| **Shipments** | `GET /api/shipments/{id}/documents` | Returns uploaded document metadata & extracted fields |
+| **Reports** | `GET /api/reports` | Returns user-scoped active reports (`Users DB`) or full archive including deleted-by-user (`Admin DB`) |
+| **Reports** | `GET /api/reports/export/csv` | Role-scoped CSV export stream |
+| **Reports** | `GET /api/reports/export.csv` | Alias for CSV export stream |
+| **Reports** | `GET /api/reports/{id}` | Role-enforced single report lookup |
+| **Reports** | `DELETE /api/reports/{id}` | User: deletes from Users DB & flags `Deleted by <User>` in Admin DB. Admin: permanently deletes from both DBs |
+| **Reports** | `POST /api/reports/bulk-delete` | Bulk-deletes selected `ReportIds` with identical role-specific dual-DB semantics |
+| **Account** | `GET /api/account/profile` | Routes Admin (`user-2`) to `AdminAccounts` (no shipper profile); routes Users to `Users` + read-only `ShipperProfiles` |
+| **Account** | `PUT /api/account/profile` | Updates editable personal fields (`FullName`, `JobTitle`, `PhoneNumber`, `PreferredLanguage`, `TimeZone`) only; `Email` & `ShipperProfiles` locked |
+| **AI Assistant** | `POST /api/chat/ask` | Enriches prompt with role-scoped SQLite reports/FAQs/shipper profile & queries FastAPI -> Ollama -> C# fallback |
 
 ---
 
-### 4.3 Modern C# Language Features
-- **Positional Records (`public record DtoName(...)`)**: Creates immutable classes with compiler-synthesized:
-  - Value-based equality (`Equals()` and `GetHashCode()`)
-  - Formatted `ToString()` representation
-  - Deconstruct methods
-  - Positional constructors with init-only properties
-- **Non-Destructive Mutation (`with` expression)**:
-  ```csharp
-  issueList[issueIndex] = current with { 
-      Status = "corrected", 
-      EnteredValue = resolvedValue, 
-      IsBlocking = false 
-  };
-  ```
-- **Tuple Deconstruction**:
-  ```csharp
-  var (recCode, recDesc) = RecommendHsCode(description);
-  var (score, criticalCount, warningsCount, passedCount, issues) = _ruleEngine.EvaluateCompliance(shipment, invoiceData);
-  ```
-- **Pattern Matching & Range Operators**:
-  - Switch expressions and substring ranges: `Chapter: $"Chapter {recCode[..2]}: Statutory Tariff Schedule"`.
-- **Nullable Reference Types (`#nullable enable`)**:
-  - Compiler-enforced null safety with `string?` vs `string`, null-coalescing operators (`??`, `??=`), and null-conditional operators (`?.`).
-- **Raw String Literals (`""" ... """` / `@""`)**:
-  - Clean, unescaped multi-line SQL queries in `DatabaseInitializer` and `ReportService`.
+## 6. File-by-File Code Explanation
 
----
-
-### 4.4 Asynchronous Programming & Concurrency
-- **Task-Based Asynchronous Pattern (TAP)**: Every I/O or database call returns `Task` or `Task<T>`.
-- **`async` / `await`**: Prevents blocking of thread-pool worker threads during file reads, network calls, and database operations.
-- **`Task.FromResult<T>()`**: Efficiently returns completed tasks without allocating state machine objects for synchronous in-memory paths.
-- **`CancellationToken` Propagation**: Cancellation tokens are accepted across endpoints and services, supporting client disconnect cancellation and timeout management (`cts.CancelAfter(TimeSpan.FromSeconds(3))`).
-- **Thread-Safe Collections (`ConcurrentDictionary<TKey, TValue>`)**:
-  - Replaces traditional locking (`lock(obj)`) with lock-free, highly concurrent hash tables for shipment drafts, documents, audit logs, and exception notes.
-
----
-
-### 4.5 ADO.NET Data Access & SQLite Persistence
-- **Direct Low-Level Control**: Uses `Microsoft.Data.Sqlite` instead of heavy ORMs for transparent execution and minimal overhead.
-- **Safe Resource Management (`IDisposable` & `using var`)**:
-  - Automatic deterministic disposal of `SqliteConnection`, `SqliteCommand`, and `SqliteDataReader` using C# 8+ `using var` declarations.
-- **Parameterized SQL Commands (SQL Injection Defense)**:
-  - Prevents SQL injection by strictly using `@Parameters.AddWithValue(...)` for all user-supplied input.
-- **Schema Auto-Migration**: `DatabaseInitializer.Initialize()` ensures database tables and indexes exist on startup.
-- **Data Conversion & Handling**: Safe retrieval using `reader.GetString()`, `reader.GetInt32()`, and handling nulls with `ExecuteScalar() ?? 0`.
-
----
-
-### 4.6 Security, Cryptography & Authentication
-- **Cryptographic Key Derivation**:
-  - Generates a 128-bit cryptographically secure random salt using `System.Security.Cryptography.RandomNumberGenerator.GetBytes(16)`.
-  - Derives password hashes via **PBKDF2** (`Rfc2898DeriveBytes.Pbkdf2`) using `SHA-256` with 100,000 iterations.
-- **Constant-Time Verification**: Uses `CryptographicOperations.FixedTimeEquals()` to protect against side-channel timing attacks during password checks.
-- **Token-Based Session Identifiers**: Issues secure session tokens (`cb_jwt_<guid>_<timestamp>`).
-- **Role-Based User Modeling**: Multi-role support (`Logistics Manager`, `Global Customs Admin`, `Licensed Customs Broker`).
-
----
-
-### 4.7 File I/O, Streaming & Multipart Document Ingestion
-- **`IFormFile` Ingestion**: Direct memory stream reading of uploaded documents without intermediate disk buffering.
-- **Stream-Based Processing**: Reads CSV, TXT, TSV line-by-line using `StreamReader.ReadLineAsync(ct)` to support memory-efficient ingestion of large invoices.
-- **Regular Expression Tokenization**: Uses compiled `Regex` patterns (`Regex.Match`, `Regex.Replace`) to locate invoice numbers (`INV-\d+`), amounts, and gross weights.
-
----
-
-### 4.8 JSON Serialization & Dynamic Data Models
-- **High-Performance `System.Text.Json`**: Zero-allocation JSON reader/writer.
-- **Case-Insensitive Deserialization**: Configured with `PropertyNameCaseInsensitive = true` to accept JSON regardless of client naming convention.
-- **Hybrid Relational-Document Storage**: Complex lists (`List<string> DetectedIssues`, `List<string> SuggestedCorrections`) are serialized to JSON strings when saved to SQLite and deserialized back into strong C# collections.
-
----
-
-### 4.9 Microservice Proxying & Resilient HTTP
-- **Graceful Degradation Pattern**:
-  - The .NET backend attempts to reach remote microservices (PaddleOCR v4 endpoint and Qwen reasoning endpoint) with a strict 3-second timeout.
-  - If the external endpoint is unreachable or times out, the backend gracefully catches the exception, logs a warning via `ILogger`, and executes local dynamic parsing/rules without failing the user's request.
-
----
-
-### 4.10 Domain Logic & Algorithmic Rules Engine
-- **Decoupled Customs Rules Engine**: Enforces international trade rules independent of the web/transport layer.
-- **Harmonized Tariff Classification Algorithm**: Maps extracted merchandise descriptions (bearings, leather goods, cotton textiles, machine tools, integrated circuits) to statutory 6-digit WCO HS codes.
-- **Readiness Scoring Formula**:
-  $$\text{ReadinessScore} = \max\left(10, \min\left(100, 100 - (\text{CriticalIssues} \times 18) - (\text{Warnings} \times 6)\right)\right)$$
-- **Non-Destructive Fix Application**: Applying a fix promotes an issue from `"open"` to `"corrected"`, updates the underlying shipment record, and logs an entry in the compliance audit trail.
-
----
-
-## 5. Deep Dive: File-by-File Technical Breakdown
+### `CrossBorderReady.Api.csproj`
+- **Path:** `Backend/CrossBorderReady.Api/CrossBorderReady.Api.csproj`
+- **Role:** Defines .NET 10 Web SDK settings, nullable/implicit usings, output assembly name `CrossBorderEngine`, and the two NuGet dependencies (`Microsoft.Data.Sqlite` `11.0.0`, `Swashbuckle.AspNetCore` `10.3.1`).
 
 ### `Program.cs`
-- **Location:** `backend/CrossBorderReady.Api/Program.cs`
-- **Concepts Demonstrated:**
-  - `DatabaseInitializer.Initialize()` executed before host startup.
-  - Service container registration via `builder.Services.AddSingleton<T>()`.
-  - CORS policy registration via `builder.Services.AddCors(...)`.
-  - Swagger/OpenAPI setup via `builder.Services.AddSwaggerGen()`.
-  - 17 endpoint definitions using ASP.NET Core Minimal API routing.
+- **Path:** `Backend/CrossBorderReady.Api/Program.cs`
+- **What it does:**
+  1. Calls `DatabaseInitializer.Initialize()` at startup before building the web host.
+  2. Configures Kestrel URL (`http://localhost:5000`), `appsettings.json` loading, CORS (`AllowReactApp`), proxy-free `HttpClient`, 8 Singleton DI services, and Swagger.
+  3. Maps all 25 Minimal API endpoints, extracting `X-User-Id`, `X-User-Role`, and `X-User-Name` headers (or query fallbacks) so authentication/role ownership flows cleanly into services.
+
+### `Data/DatabaseInitializer.cs`
+- **Path:** `Backend/CrossBorderReady.Api/Data/DatabaseInitializer.cs`
+- **What it does:**
+  - **`ResolveDataDir()`**: Resolves the `Data/` directory consistently whether run from `dotnet run`, repository root, `bin/Debug/net10.0`, or via `CROSSBORDER_DB_PATH`.
+  - **`Initialize()`**: Creates & migrates `crossborder_users.db` (`Users`, `ShipperProfiles`, `ValidationReports`, `FaqItems`) and `crossborder_admin.db` (`AdminAccounts`, `AdminReports`) in WAL mode.
+  - **`MigrateFromLegacySingleDbIfNeeded()`**: Automatically copies legacy `crossborder.db` rows into the split DBs if the new tables are empty.
+  - **`SeedNonAdminUsers()` & `SeedAdminAccount()`**: Seeds `user-1` (`user@customs-ready.com`) and `user-3` (`broker@crossborder.io`) strictly into `crossborder_users.db`, and `user-2` (`admin@crossborder.io`) strictly into `crossborder_admin.db` using PBKDF2-SHA256 (`100,000` iterations, 16-byte random salt).
+  - **`SeedShipperProfile()` & `SeedFaqs()`**: Seeds separate admin-verified read-only `ShipperProfiles` for `user-1` (`Apex Global Exports Pvt. Ltd.`) and `user-3` (`Meridian Brokerage & Customs Associates`)—explicitly omitting any company profile for Admin (`user-2`).
+  - **`TestConnection()`**: Queries both SQLite databases for `/api/health`.
+
+### `Models/ShipmentModels.cs`
+- **Path:** `Backend/CrossBorderReady.Api/Models/ShipmentModels.cs`
+- **Records defined:** `ShipmentDetailsDto`, `ValidationIssueDto`, `BoundingBoxDto`, `ExtractedCustomsFieldDto`, `ExtractedLineItemDto`, `ExtractedInvoiceDataDto`, `PaddleOcrExtractionResponse`, `QwenAnalysisResponse`, `RecommendedHsCodeDto`, `ApplyFixRequest`, `ManualEditRequest`, `IgnoreIssueRequest`, `ExceptionNoteRequest`, `AuditRecordDto`, `SubmitClearanceRequest` (including `CreatedByUserId`, `CreatedByUserName`, `CreatedByRole`), and `CustomsSubmissionResponse`.
+
+### `Models/ReportModels.cs`
+- **Path:** `Backend/CrossBorderReady.Api/Models/ReportModels.cs`
+- **Records defined:**
+  - `ReportItemDto` (includes `CreatedByUserId`, `CreatedByUserName`, `CreatedByRole`, `IsDeletedByUser`, `UserLifecycleStatus`, `DeletedByUserAt`).
+  - `ReportQueryFilter` (carries `UserId` and `UserRole` for backend ownership filtering).
+  - `ReportSummaryStatsDto`, `ReportsResponse`, and `BulkDeleteReportsRequest`.
+
+### `Models/AccountModels.cs`
+- **Path:** `Backend/CrossBorderReady.Api/Models/AccountModels.cs`
+- **Types defined:** Mutable `class` DTOs (`PersonalInfoDto`, `CompanyShipperDetailsDto`, `ValidationPreferencesDto`, `AccountProfileDto`) and auth `record`s (`LoginRequest`, `AuthUserDto`, `AuthResponse`).
+
+### `Models/ChatModels.cs`
+- **Path:** `Backend/CrossBorderReady.Api/Models/ChatModels.cs`
+- **Records defined:** `AiChatMessage`, `AiChatRequest` (includes `Source`, `UserId`, `UserRole`), and `AiChatResponse`.
+
+### `Services/AuthService.cs` & `IAuthService.cs`
+- **Path:** `Backend/CrossBorderReady.Api/Services/AuthService.cs`
+- **What it does:** `LoginAsync` verifies email + PBKDF2-SHA256 password hash sequentially against `AdminAccounts` (`crossborder_admin.db`) and `Users` (`crossborder_users.db`), issuing a token (`cb_jwt_<guid>_<unixTime>`) and `AuthUserDto`. `GetRegisteredUsersAsync` aggregates accounts from both databases.
+
+### `Services/AccountService.cs` & `IAccountService.cs`
+- **Path:** `Backend/CrossBorderReady.Api/Services/AccountService.cs`
+- **What it does:**
+  - `GetProfileAsync(userId, userRole)`: Queries `AdminAccounts` (`crossborder_admin.db`) for Admin (`user-2`) with empty `CompanyShipperDetailsDto`, or `Users` + `ShipperProfiles` (`crossborder_users.db`) for `user-1` / `user-3`, attaching live role-scoped stats via `IShipmentService.GetActivityStatsAsync`.
+  - `UpdateProfileAsync(updated, userId, userRole)`: Persists ONLY editable personal fields (`FullName`, `JobTitle`, `PhoneNumber`, `PreferredLanguage`, `TimeZone`) for the active `@UserId`; ignores `Email` and `CompanyDetails` so login emails and admin-verified company records remain tamper-proof.
+
+### `Services/ReportService.cs` & `IReportService.cs`
+- **Path:** `Backend/CrossBorderReady.Api/Services/ReportService.cs`
+- **What it does:**
+  - Maintains `_userReports` (`crossborder_users.db -> ValidationReports`) and `_adminReports` (`crossborder_admin.db -> AdminReports`).
+  - `GetNextReportIdAsync()` scans `AdminReports` + in-memory lists so `RPT-1..N` IDs never collide even after user deletions.
+  - `AddReportAsync()` writes new reports into both DBs via `BindCommonReportParams`.
+  - `GetReportsAsync(filter)` & `GetReportByIdAsync(id, userId, userRole)` return all reports (active + user-deleted) for Admin, or only matching `CreatedByUserId` active reports for regular users.
+  - `DeleteReportAsync()` & `DeleteReportsBulkAsync()` perform dual-DB permanent removal for Admin vs. Users-DB deletion + Admin-DB `Deleted by <UserName>` archival for regular users.
+
+### `Services/ShipmentService.cs` & `IShipmentService.cs`
+- **Path:** `Backend/CrossBorderReady.Api/Services/ShipmentService.cs`
+- **What it does:** Manages thread-safe per-shipment wizard state (`ConcurrentDictionary`), invokes `IQwenReasoningService`, handles `ApplyFixAsync`, `EditManuallyAsync`, `IgnoreIssueAsync`, `SaveExceptionNoteAsync`, computes unified score breakdowns (`RecalculateAnalysisResponseAsync`), and constructs/saves sequential `ReportItemDto` records (with creator attribution) on `SubmitForClearanceAsync`.
+
+### `Services/PaddleOcrExtractionService.cs` & `IOcrExtractionService.cs`
+- **Path:** `Backend/CrossBorderReady.Api/Services/PaddleOcrExtractionService.cs`
+- **What it does:** Streams multipart uploads to the Python OCR service (30s timeout) and falls back to native C# `.csv`/`.tsv`/`.txt`/`.json`/`.docx`/`.xlsx`/`.pdf` extraction, normalizing keys into `ExtractedCustomsFieldDto` categories (`Compliance`, `Financial`, `Logistics`, `Parties`, `Identification`, `Custom`) and generating visualizer `BoundingBoxDto` coordinates.
+
+### `Services/QwenComplianceService.cs` & `IQwenReasoningService.cs`
+- **Path:** `Backend/CrossBorderReady.Api/Services/QwenComplianceService.cs`
+- **What it does:** Calls remote `/qwen/analyze` with 30s linked cancellation timeout; if offline, runs `ICustomsRuleEngine.EvaluateCompliance` and constructs `AiNotes` covering declared value, seller/buyer, gross weight, dynamic attribute count, and route status (with HS validation disabled).
+
+### `Services/CustomsComplianceEngine.cs` & `ICustomsRuleEngine.cs`
+- **Path:** `Backend/CrossBorderReady.Api/Services/CustomsComplianceEngine.cs`
+- **What it does:** Pure C# rule engine extracting values from structured invoice fields and dynamic `AllFields`, validating Declared Value + Native Currency (`FormatMoney`), Gross Weight, Quantity, Exporter/Seller, Consignee/Buyer, Trade Corridor (`(Manual)` tracking, zero assumed country defaults), and Dynamic Schema Integrity, then scoring with `Math.Clamp(100 - (criticalCount * 20) - (warningsCount * 6) - (ignoredCount * 3), 10, 100)`.
+
+### `Services/AiChatService.cs` & `IAiChatService.cs`
+- **Path:** `Backend/CrossBorderReady.Api/Services/AiChatService.cs`
+- **What it does:** Builds role-aware context (`BuildEnrichedContextAsync`) querying `AdminReports` (`crossborder_admin.db`) for Admin or user-scoped `ValidationReports` + `ShipperProfiles` + `FaqItems` (`crossborder_users.db`) for regular users, plus full platform map awareness (including HS exclusion and single/bulk PDF export). Routes queries through Python FastAPI -> direct Ollama GPU -> C# `BuildEmergencyFallback`.
 
 ---
 
-### `DatabaseInitializer.cs`
-- **Location:** `backend/CrossBorderReady.Api/Data/DatabaseInitializer.cs`
-- **Concepts Demonstrated:**
-  - `System.IO.Path` and `AppContext.BaseDirectory` for reliable cross-platform database path resolution.
-  - Table creation (`CREATE TABLE IF NOT EXISTS`) for `Users`, `ShipperProfiles`, and `ValidationReports`.
-  - Cryptographic password hashing using `Rfc2898DeriveBytes.Pbkdf2` with `HashAlgorithmName.SHA256`.
-  - Seeding initial users and default Meridian Trade Ltd. shipper profile.
+## 7. Official Demo & Technical Viva Q&A
 
----
+### Q1: How are user accounts separated from the administrator account in the database?
+> **Answer:** `DatabaseInitializer.cs` creates two physically separate SQLite database files in `Data/`: `crossborder_users.db` stores only the 2 operational user credentials (`Users`), their read-only company records (`ShipperProfiles`), active user reports (`ValidationReports`), and FAQs (`FaqItems`), while `crossborder_admin.db` stores only the 1 admin credential (`AdminAccounts`) and the master compliance vault (`AdminReports`).
 
-### `CustomsComplianceEngine.cs` & `ICustomsRuleEngine.cs`
-- **Location:** `backend/CrossBorderReady.Api/Services/CustomsComplianceEngine.cs`
-- **Concepts Demonstrated:**
-  - Pure domain service evaluating customs compliance.
-  - Enforces statutory requirements: mandatory HS tariff code, total declared value $> 0$, and cargo gross weight $> 0$.
-  - Implements `(string Code, string Description) RecommendHsCode(string? productDescription)` providing AI classification guidance.
-  - Returns tuple of computed metrics and strongly-typed issue records.
+### Q2: What happens in the backend when a user deletes a report vs. when the Admin deletes a report?
+> **Answer:** In `ReportService.DeleteReportAsync` (and `DeleteReportsBulkAsync`), when a non-admin user deletes a report, it is hard-deleted from `ValidationReports` in `crossborder_users.db` (immediately disappearing from the user's dashboard), while `AdminReports` in `crossborder_admin.db` retains the full record updated with `IsDeletedByUser = 1`, `UserLifecycleStatus = 'Deleted by <UserName>'`, and `DeletedByUserAt`. When the Admin Officer deletes a report (single or bulk), `ReportService` deletes it from **both** `crossborder_admin.db` and `crossborder_users.db`, removing it permanently from both portals.
 
----
+### Q3: How does the backend ensure users cannot tamper with their email or company/shipper tax IDs?
+> **Answer:** In `AccountService.UpdateProfileAsync`, the parameterized SQL `UPDATE` statement updates only `FullName`, `JobTitle`, `PhoneNumber`, `PreferredLanguage`, and `TimeZone` on the authenticated `@UserId` row—`Email` is never included in the `UPDATE`, and `ShipperProfiles` is never writable from the user profile endpoint.
 
-### `PaddleOcrExtractionService.cs` & `IOcrExtractionService.cs`
-- **Location:** `backend/CrossBorderReady.Api/Services/PaddleOcrExtractionService.cs`
-- **Concepts Demonstrated:**
-  - `IFormFile` inspection, file extension normalization, and streaming.
-  - Asynchronous stream parsing with `StreamReader`.
-  - Dynamic deterministic hashing (`Math.Abs(file.FileName.GetHashCode())`) to ensure dynamic properties for any uploaded format (PDF, JPG, PNG, handwritten receipt, CSV, TXT).
-  - Proxying to external PaddleOCR endpoints using `HttpClient` with multipart stream content.
+### Q4: How are passwords stored and verified without exposing plaintext?
+> **Answer:** Both `Users` and `AdminAccounts` store a unique 16-byte random cryptographic salt (`RandomNumberGenerator.GetBytes(16)`) alongside a 32-byte PBKDF2-HMAC-SHA256 hash (`Rfc2898DeriveBytes.Pbkdf2` with `100,000` iterations). `AuthService.LoginAsync` verifies passwords using constant-time byte comparison (`CryptographicOperations.FixedTimeEquals`).
 
----
+### Q5: How does the backend prevent SQL Injection without an ORM like Entity Framework?
+> **Answer:** Every database operation in `DatabaseInitializer.cs`, `AuthService.cs`, `AccountService.cs`, `ReportService.cs`, and `AiChatService.cs` uses `Microsoft.Data.Sqlite` parameterized commands (`cmd.Parameters.AddWithValue("@Param", value)`), ensuring SQLite treats user input strictly as literal values rather than executable SQL.
 
-### `QwenComplianceService.cs` & `IQwenReasoningService.cs`
-- **Location:** `backend/CrossBorderReady.Api/Services/QwenComplianceService.cs`
-- **Concepts Demonstrated:**
-  - Orchestrates AI reasoning requests.
-  - Connects to `ICustomsRuleEngine` to evaluate compliance.
-  - Formulates contextual AI notes and recommendations based on evaluated issues.
-  - Returns immutable `QwenAnalysisResponse`.
+### Q6: How is thread safety maintained across concurrent users and requests?
+> **Answer:** `ShipmentService` stores active shipment drafts, documents, validation issues, audit trails, exception notes, and submission flags in `ConcurrentDictionary<string, T>` instances, while SQLite operates in Write-Ahead Logging mode (`PRAGMA journal_mode = WAL`).
 
----
-
-### `ShipmentService.cs` & `IShipmentService.cs`
-- **Location:** `backend/CrossBorderReady.Api/Services/ShipmentService.cs`
-- **Concepts Demonstrated:**
-  - Multi-tenant thread-safe session caching using `ConcurrentDictionary<string, T>`.
-  - Implements the complete wizard state machine (Upload $\rightarrow$ AI Validation $\rightarrow$ Review & Fix $\rightarrow$ Submit).
-  - Non-destructive record mutation via C# `with` expressions.
-  - Integration with `IReportService` to persist reports into SQLite upon submission.
-
----
-
-### `ReportService.cs` & `IReportService.cs`
-- **Location:** `backend/CrossBorderReady.Api/Services/ReportService.cs`
-- **Concepts Demonstrated:**
-  - ADO.NET query execution using `SqliteCommand` and `SqliteDataReader`.
-  - LINQ filtering (`Where`, `OrderByDescending`, `Skip`, `Take`) on report datasets.
-  - Dynamic KPI aggregation (calculates Total, Passed, Needs Review, Failed counts from actual database records).
-  - CSV string generation and byte streaming for spreadsheet export.
-
----
-
-### `AuthService.cs` & `IAuthService.cs`
-- **Location:** `backend/CrossBorderReady.Api/Services/AuthService.cs`
-- **Concepts Demonstrated:**
-  - Asynchronous SQL execution (`OpenAsync()`, `ExecuteReaderAsync()`, `ReadAsync()`).
-  - Cryptographic verification against stored salt and hash.
-  - Generates session tokens and returns structured `AuthResponse`.
-
----
-
-### `AccountService.cs` & `IAccountService.cs`
-- **Location:** `backend/CrossBorderReady.Api/Services/AccountService.cs`
-- **Concepts Demonstrated:**
-  - Manages company profile, customs registration IDs (EORI, EIN, IEC/GST), and AI validation preferences.
-  - Persists and reads shipper preferences from SQLite `ShipperProfiles` table.
-
----
-
-### `AiChatService.cs` & `IAiChatService.cs`
-- **Location:** `backend/CrossBorderReady.Api/Services/AiChatService.cs`
-- **Concepts Demonstrated:**
-  - Contextual domain assistant replying to questions regarding HS codes, weight discrepancies, and customs clearance procedures.
-  - Rule-based keyword matching with intelligent fallback guidance.
-
----
-
-### Model Definitions
-- **Location:** `backend/CrossBorderReady.Api/Models/*.cs`
-- **Files:** `ShipmentModels.cs`, `AccountModels.cs`, `ReportModels.cs`, `ChatModels.cs`
-- **Concepts Demonstrated:**
-  - C# positional `record` types.
-  - Concise declarative syntax avoiding boilerplate getters, setters, and constructors.
-  - Full immutability for thread-safe state sharing.
-
----
-
-## 6. Assessment & Technical Viva Interview Prep Guide
-
-This section provides sample technical questions and model answers demonstrating deep mastery of the .NET implementation.
-
----
-
-### Q1: Why did you choose Minimal APIs over traditional MVC Controllers?
-> **Answer:**  
-> Minimal APIs in ASP.NET Core provide a streamlined approach with significantly lower memory allocations and faster startup/request routing. Traditional MVC controllers rely on reflection, action filters, model binding pipelines, and controller factories that introduce unnecessary overhead. Minimal APIs map lambdas directly to the request routing tree using Source Generators, which improves throughput—critical for high-volume customs document ingestion.
-
----
-
-### Q2: How does the application prevent SQL Injection without an ORM like Entity Framework?
-> **Answer:**  
-> The application uses `Microsoft.Data.Sqlite` with parameterized commands. In `AuthService.cs`, `ReportService.cs`, and `DatabaseInitializer.cs`, values are never concatenated directly into SQL strings. Instead, we use `command.Parameters.AddWithValue("@ParamName", value)`. The SQLite engine treats parameter values strictly as literal values rather than executable code, eliminating SQL injection vulnerabilities.
-
----
-
-### Q3: Why did you use C# `record` types instead of standard `class` for your DTOs?
-> **Answer:**  
-> C# `record` types are reference types that provide compiler-synthesized value-based equality semantics and immutability by default. When validating shipments and passing compliance issues across services, immutability ensures data integrity. Furthermore, records support non-destructive mutation via the `with` keyword, allowing us to update issue statuses (`current with { Status = "corrected" }`) cleanly without side effects.
-
----
-
-### Q4: How is thread safety ensured when multiple users upload documents simultaneously?
-> **Answer:**  
-> In `ShipmentService.cs`, shared in-memory collections use `ConcurrentDictionary<TKey, TValue>`. Standard dictionaries (`Dictionary<TKey, TValue>`) throw exceptions or corrupt memory when concurrent read/write operations occur. `ConcurrentDictionary` utilizes fine-grained internal bucket locking, ensuring high read/write concurrency without blocking the entire application.
-
----
-
-### Q5: How is user authentication secured in this application?
-> **Answer:**  
-> Passwords are never stored in plaintext. In `DatabaseInitializer.cs`, we use the cryptographically secure PBKDF2 key derivation function (`Rfc2898DeriveBytes.Pbkdf2`) with SHA-256 and 100,000 iterations. Each password receives a unique 128-bit cryptographically random salt generated via `RandomNumberGenerator.GetBytes(16)`. During login, the entered password is hashed with the stored salt and compared using constant-time comparison to prevent timing attacks.
-
----
-
-### Q6: How does the .NET backend handle large file uploads without exhausting server memory?
-> **Answer:**  
-> Rather than buffering entire documents into byte arrays or strings in memory, the backend accepts files via `IFormFile` and accesses the underlying data using `file.OpenReadStream()`. For text-based invoices (CSV/TXT), we read line-by-line using `StreamReader.ReadLineAsync(cancellationToken)`. This streams the file chunk by chunk, keeping memory consumption low regardless of file size.
-
----
-
-### Q7: What design pattern is used to handle external AI model unavailability?
-> **Answer:**  
-> We use the **Graceful Degradation / Fallback Pattern**. In `PaddleOcrExtractionService.cs` and `QwenComplianceService.cs`, the service attempts to call the external AI endpoints with a strict 3-second `CancellationToken`. If the remote endpoint fails or is offline, the exception is caught and logged via `ILogger`, and execution falls back seamlessly to our built-in C# stream parser and rule engine, ensuring the user experience remains uninterrupted.
-
----
-
-*Document generated for CrossBorder Ready .NET Technical Assessment & Knowledge Repository.*
-
+### Q7: How does the backend parse Word (`.docx`) and Excel (`.xlsx`) invoices natively in C#?
+> **Answer:** `PaddleOcrExtractionService` uses .NET's built-in `System.IO.Compression.ZipArchive` and `System.Xml.Linq.XDocument` (`word/document.xml` for Word, `xl/sharedStrings.xml` and `xl/worksheets/sheet1.xml` for Excel) alongside `StreamReader.ReadLineAsync` for text/CSV/TSV and `CancellationToken`-bounded `HttpClient` calls to external AI microservices.

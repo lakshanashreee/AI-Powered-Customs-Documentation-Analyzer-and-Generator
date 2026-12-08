@@ -274,16 +274,16 @@ public class PaddleOcrExtractionService : IOcrExtractionService
                 Severity: "passed"
             ),
             new(
-                BoxId: "box-hscode",
-                FieldName: "hs_code",
-                Label: "HS code",
-                TextValue: hsCode ?? "Missing",
-                EnteredValue: hsCode ?? "—",
+                BoxId: "box-seller",
+                FieldName: "seller_name",
+                Label: "Seller / Issuer",
+                TextValue: string.IsNullOrWhiteSpace(sellerName) ? "Not in document" : sellerName,
+                EnteredValue: string.IsNullOrWhiteSpace(sellerName) ? "—" : sellerName,
                 X: 315.0,
                 Y: 180.5,
                 Width: 130.0,
                 Height: 35.0,
-                Severity: string.IsNullOrWhiteSpace(hsCode) ? "critical" : "passed"
+                Severity: string.IsNullOrWhiteSpace(sellerName) ? "warning" : "passed"
             ),
             new(
                 BoxId: "box-total",

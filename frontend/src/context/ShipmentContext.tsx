@@ -26,6 +26,7 @@ interface ShipmentContextType {
 
   authUser: any | null;
   loginUser: (user: any) => void;
+  updateAuthUser: (partial: Record<string, any>) => void;
   logoutUser: () => void;
 
   shipmentDetails: ShipmentDetails;
@@ -68,7 +69,8 @@ interface ShipmentContextType {
 
   reports: ReportItem[];
   addReport: (report: ReportItem) => void;
-  deleteReport: (id: string) => Promise<void>;
+  deleteReport: (id: string) => Promise<boolean>;
+  deleteReportsBulk: (ids: string[]) => Promise<boolean>;
 
   lastExtractedFields: any | null;
 
@@ -94,20 +96,68 @@ export const ShipmentProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }
   });
 
+  const scrollToTop = () => {
+    window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+    document.documentElement.scrollTop = 0;
+    document.body.scrollTop = 0;
+  };
+
+  const isAdminUser = (user: any): boolean => {
+    if (!user) return false;
+    return String(user.id || '').toLowerCase() === 'user-2' || String(user.role || '').toLowerCase().includes('admin');
+  };
+
+  const filterReportsForUser = (list: ReportItem[], user: any): ReportItem[] => {
+    if (!user) return [];
+    if (isAdminUser(user)) return list;
+    return list.filter((r) => String(r.createdByUserId || '').toLowerCase() === String(user.id || '').toLowerCase());
+  };
+
   const loginUser = (user: any) => {
-    setAuthUser(user);
     localStorage.setItem('crossborder_user', JSON.stringify(user));
+    setAuthUser(user);
+    setActiveNavTabState(isAdminUser(user) ? 'reports' : 'shipments');
+    setCurrentStep(1);
+    setMaxReachedStep(1);
+    scrollToTop();
+  };
+
+  const updateAuthUser = (partial: Record<string, any>) => {
+    setAuthUser((prev: any) => {
+      if (!prev) return prev;
+      const next = { ...prev, ...partial };
+      localStorage.setItem('crossborder_user', JSON.stringify(next));
+      return next;
+    });
   };
 
   const logoutUser = () => {
     setAuthUser(null);
     localStorage.removeItem('crossborder_user');
     localStorage.removeItem('crossborder_token');
+    setReports([]);
+    setActiveNavTabState('shipments');
+    resetDemo();
+    scrollToTop();
   };
 
   const [currentStep, setCurrentStep] = useState<number>(1);
   const [maxReachedStep, setMaxReachedStep] = useState<number>(1);
-  const [activeNavTab, setActiveNavTab] = useState<'shipments' | 'reports' | 'help' | 'account'>('shipments');
+  const [activeNavTab, setActiveNavTabState] = useState<'shipments' | 'reports' | 'help' | 'account'>(() => {
+    try {
+      const saved = localStorage.getItem('crossborder_user');
+      const parsed = saved ? JSON.parse(saved) : null;
+      return isAdminUser(parsed) ? 'reports' : 'shipments';
+    } catch {
+      return 'shipments';
+    }
+  });
+
+  const setActiveNavTab = (tab: 'shipments' | 'reports' | 'help' | 'account') => {
+    const resolvedTab = isAdminUser(authUser) && (tab === 'shipments' || tab === 'help') ? 'reports' : tab;
+    setActiveNavTabState(resolvedTab);
+    scrollToTop();
+  };
 
   const [shipmentDetails, setShipmentDetails] = useState<ShipmentDetails>(INITIAL_SHIPMENT_DETAILS);
   const [isOriginManual, setIsOriginManual] = useState<boolean>(false);
@@ -123,31 +173,42 @@ export const ShipmentProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [isNoteSaved, setIsNoteSaved] = useState<boolean>(false);
   const [auditRecords, setAuditRecords] = useState<AuditRecord[]>(INITIAL_AUDIT_RECORDS);
 
-  // Stored Reports: Starts completely empty (0 reports)
+  // Stored Reports: Scoped per user in localStorage (Admin sees all; others see only their own active reports)
   const [reports, setReports] = useState<ReportItem[]>(() => {
     try {
-      const saved = localStorage.getItem('crossborder_reports');
-      return saved ? JSON.parse(saved) : [];
+      const savedUser = localStorage.getItem('crossborder_user');
+      const parsedUser = savedUser ? JSON.parse(savedUser) : null;
+      if (!parsedUser?.id) return [];
+      const saved = localStorage.getItem(`crossborder_reports_${parsedUser.id}`);
+      const parsedReports: ReportItem[] = saved ? JSON.parse(saved) : [];
+      return isAdminUser(parsedUser)
+        ? parsedReports
+        : parsedReports.filter((r) => String(r.createdByUserId || '').toLowerCase() === String(parsedUser.id || '').toLowerCase());
     } catch {
       return [];
     }
   });
 
-  // Load from backend SQLite database on mount
+  // Load from backend SQLite database whenever authenticated user changes
   useEffect(() => {
+    if (!authUser?.id) {
+      setReports([]);
+      return;
+    }
     const fetchDbReports = async () => {
       try {
-        const data = await ApiService.getReports();
+        const data = await ApiService.getReports(authUser.id, authUser.role);
         if (data?.reports && Array.isArray(data.reports)) {
-          setReports(data.reports);
-          localStorage.setItem('crossborder_reports', JSON.stringify(data.reports));
+          const scoped = filterReportsForUser(data.reports, authUser);
+          setReports(scoped);
+          localStorage.setItem(`crossborder_reports_${authUser.id}`, JSON.stringify(scoped));
         }
       } catch {
-        // Fallback to local
+        // Fallback to local scoped cache
       }
     };
     fetchDbReports();
-  }, []);
+  }, [authUser?.id, authUser?.role]);
 
   // Last extracted document fields for comparison
   const [lastExtractedFields, setLastExtractedFields] = useState<any>(null);
@@ -163,7 +224,9 @@ export const ShipmentProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   }, [issues]);
 
   const warningsCount = useMemo(() => {
-    return issues.filter((i) => i.severity === 'warning' && i.status === 'open').length;
+    return issues.filter(
+      (i) => i.severity === 'warning' && (i.status === 'open' || i.status === 'needs_verification')
+    ).length;
   }, [issues]);
 
   const ignoredCount = useMemo(() => {
@@ -211,25 +274,66 @@ export const ShipmentProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     setReports((prev) => {
       const deduped = prev.filter((r) => r.reportId !== newReport.reportId);
       const updated = [newReport, ...deduped];
-      localStorage.setItem('crossborder_reports', JSON.stringify(updated));
+      if (authUser?.id) {
+        localStorage.setItem(`crossborder_reports_${authUser.id}`, JSON.stringify(updated));
+      }
       return updated;
     });
   };
 
-  const deleteReport = async (id: string) => {
-    await ApiService.deleteReport(id);
+  const deleteReport = async (id: string): Promise<boolean> => {
+    const ok = await ApiService.deleteReport(id);
+    if (!ok) {
+      return false;
+    }
     setReports((prev) => {
       const updated = prev.filter((r) => r.id !== id && r.reportId !== id);
-      localStorage.setItem('crossborder_reports', JSON.stringify(updated));
+      if (authUser?.id) {
+        localStorage.setItem(`crossborder_reports_${authUser.id}`, JSON.stringify(updated));
+      }
       return updated;
     });
+    return true;
   };
 
-  // Add Document & Run Dynamic Extraction
+  const deleteReportsBulk = async (ids: string[]): Promise<boolean> => {
+    if (!ids || ids.length === 0) return false;
+    const res = await ApiService.deleteReportsBulk(ids);
+    if (!res.success) {
+      return false;
+    }
+    const idSet = new Set(ids.map((x) => x.toLowerCase()));
+    setReports((prev) => {
+      const updated = prev.filter(
+        (r) => !idSet.has((r.id || '').toLowerCase()) && !idSet.has((r.reportId || '').toLowerCase())
+      );
+      if (authUser?.id) {
+        localStorage.setItem(`crossborder_reports_${authUser.id}`, JSON.stringify(updated));
+      }
+      return updated;
+    });
+    return true;
+  };
+
+  // Add Single Document (replaces any previous document) & Run Dynamic Extraction
   const addDocument = async (file: File) => {
     const ext = file.name.split('.').pop()?.toLowerCase() || '';
     const fileType = ext === 'pdf' ? 'pdf' : ext === 'csv' ? 'csv' : (ext === 'png' ? 'png' : 'jpg');
-    
+
+    documents.forEach((d) => {
+      if (d.previewUrl) URL.revokeObjectURL(d.previewUrl);
+    });
+
+    const previewUrl = URL.createObjectURL(file);
+    let previewText: string | undefined = undefined;
+    if (['csv', 'tsv', 'txt', 'json'].includes(ext)) {
+      try {
+        previewText = await file.text();
+      } catch {
+        // ignore text read error
+      }
+    }
+
     const newDoc: UploadedDocument = {
       id: `doc-${Date.now()}`,
       fileName: file.name,
@@ -237,10 +341,23 @@ export const ShipmentProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       fileType: fileType as any,
       status: 'processing',
       progress: 50,
-      uploadedAt: 'Just now'
+      uploadedAt: 'Just now',
+      previewUrl,
+      previewText,
+      mimeType: file.type
     };
 
-    setDocuments((prev) => [newDoc, ...prev]);
+    // Single-file workflow: replace previous document & reset prior validation/submission state
+    setDocuments([newDoc]);
+    setLastExtractedFields(null);
+    setIssues([]);
+    setAuditRecords([]);
+    setAiNotes([]);
+    setIsSubmitted(false);
+    setSubmissionRef(null);
+    setExceptionReason('');
+    setIsNoteSaved(false);
+    setMaxReachedStep(1);
     setCustomInvoiceName(file.name);
 
     try {
@@ -313,6 +430,9 @@ export const ShipmentProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const removeDocument = (id: string) => {
     setDocuments((prev) => {
+      prev.filter((d) => d.id === id).forEach((d) => {
+        if (d.previewUrl) URL.revokeObjectURL(d.previewUrl);
+      });
       const remaining = prev.filter((d) => d.id !== id);
       if (!remaining.some((d) => d.status === 'extracted')) {
         setLastExtractedFields(null);
@@ -323,6 +443,8 @@ export const ShipmentProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         setShipmentDetails(INITIAL_SHIPMENT_DETAILS);
         setIsOriginManual(false);
         setIsDestinationManual(false);
+        setIsSubmitted(false);
+        setSubmissionRef(null);
         setMaxReachedStep(1);
         setCurrentStep(1);
       }
@@ -347,13 +469,38 @@ export const ShipmentProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         setSelectedIssueId(qwenRes.issues[0].id);
       }
 
-        // Sync audit records accurately (keep passed checks as 'Passed', ignored as 'Ignored', open notices as 'Needs note')
+      // Sync audit records accurately (keep passed checks as 'Passed', AI-applied HS as 'Needs verification', ignored as 'Ignored', open notices as 'Needs note')
       const records: AuditRecord[] = qwenRes.issues.map((i) => ({
         field: i.displayName,
         original: i.enteredValue,
-        corrected: i.severity === 'passed' ? i.invoiceValue : (i.status === 'corrected' || i.status === 'updated' || i.status === 'added' ? i.enteredValue || i.invoiceValue : (i.status === 'ignored' ? `${i.enteredValue} (Ignored)` : 'Pending review')),
-        status: i.severity === 'passed' ? 'Passed' : (i.status === 'corrected' ? 'Corrected' : (i.status === 'updated' ? 'Updated' : (i.status === 'added' ? 'Added' : (i.status === 'ignored' ? 'Ignored' : 'Needs note')))),
-        statusType: i.severity === 'passed' || i.status === 'corrected' || i.status === 'updated' || i.status === 'added' ? 'success' : 'warning',
+        corrected:
+          i.severity === 'passed'
+            ? i.invoiceValue
+            : i.status === 'needs_verification'
+            ? `${i.enteredValue} (AI — Needs Manual Verification)`
+            : i.status === 'corrected' || i.status === 'updated' || i.status === 'added'
+            ? i.enteredValue || i.invoiceValue
+            : i.status === 'ignored'
+            ? `${i.enteredValue} (Ignored)`
+            : 'Pending review',
+        status:
+          i.severity === 'passed'
+            ? 'Passed'
+            : i.status === 'needs_verification'
+            ? 'Needs verification'
+            : i.status === 'corrected'
+            ? 'Corrected'
+            : i.status === 'updated'
+            ? 'Updated'
+            : i.status === 'added'
+            ? 'Added'
+            : i.status === 'ignored'
+            ? 'Ignored'
+            : 'Needs note',
+        statusType:
+          i.severity === 'passed' || i.status === 'corrected' || i.status === 'updated' || i.status === 'added'
+            ? 'success'
+            : 'warning',
         note: i.field.includes('weight') ? exceptionReason : undefined
       }));
       setAuditRecords(records);
@@ -365,6 +512,7 @@ export const ShipmentProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const canAccessStep = (step: number): boolean => {
     if (step <= 1) return true;
     if (!hasExtractedDocument) return false;
+    if (isSubmitted) return step === 4;
     if (step === 2) return true;
     if (step === 3) return maxReachedStep >= 2;
     if (step === 4) return maxReachedStep >= 3 || (maxReachedStep >= 2 && criticalCount === 0);
@@ -377,11 +525,13 @@ export const ShipmentProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       if (!hasExtractedDocument) {
         setCurrentStep(1);
         setMaxReachedStep(1);
+        scrollToTop();
       }
       return;
     }
     setCurrentStep(step);
     setMaxReachedStep((prev) => Math.max(prev, step));
+    scrollToTop();
     if (step === 2 || (step === 3 && issues.length === 0)) {
       triggerRevalidation();
     }
@@ -389,58 +539,52 @@ export const ShipmentProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   // Issue Action: Accept Fix
   const acceptFix = async (issueId: string) => {
-    let backendResult: any = null;
-    try {
-      backendResult = await ApiService.applyFix(shipmentDetails.shipmentNumber, issueId);
-      if (Array.isArray(backendResult?.issues) && backendResult.issues.length > 0) {
-        setIssues(backendResult.issues);
-      }
-    } catch {
-      // Offline fallback
-    }
+    ApiService.applyFix(shipmentDetails.shipmentNumber, issueId).catch(() => {});
 
     const extractSuggested = (iss: ValidationIssue) => {
-      if (iss.invoiceValue !== 'Missing' && iss.invoiceValue !== 'Missing / $0.00' && iss.invoiceValue !== 'Not in document') return iss.invoiceValue;
-      const hsM = iss.suggestedCorrection?.match(/\b\d{4}(?:\.\d{2,4})?\b/);
-      if (hsM) return hsM[0];
+      if (
+        iss.invoiceValue !== 'Missing' &&
+        iss.invoiceValue !== 'Missing / $0.00' &&
+        iss.invoiceValue !== 'Not in document' &&
+        iss.invoiceValue !== 'Not specified in document' &&
+        iss.invoiceValue !== 'Not detected'
+      ) {
+        return iss.invoiceValue;
+      }
       return iss.suggestedCorrection || 'Verified';
     };
 
-    if (!Array.isArray(backendResult?.issues) || backendResult.issues.length === 0) {
-      setIssues((prev) =>
-        prev.map((iss) => {
-          if (iss.id === issueId) {
-            const resolvedValue = extractSuggested(iss);
-            const cleanValue = resolvedValue.replace(/[^\d.]/g, '');
+    const targetIss = issues.find((i) => i.id === issueId);
+    const resolvedVal = targetIss ? extractSuggested(targetIss) : 'Verified';
 
-            if (iss.field === 'declared_value' && cleanValue) {
-              setShipmentDetails((s) => ({ ...s, declaredValue: parseFloat(cleanValue) }));
-            } else if (iss.field === 'gross_weight' && cleanValue) {
-              setShipmentDetails((s) => ({ ...s, totalWeight: parseFloat(cleanValue) }));
-            } else if (iss.field === 'quantity' && cleanValue) {
-              setShipmentDetails((s) => ({ ...s, quantity: parseInt(cleanValue, 10) }));
-            }
+    setIssues((prev) =>
+      prev.map((iss) => {
+        if (iss.id !== issueId) return iss;
+        const cleanValue = resolvedVal.replace(/[^\d.]/g, '');
 
-            return {
-              ...iss,
-              status: 'corrected',
-              enteredValue: resolvedValue,
-              isBlocking: false
-            };
-          }
-          return iss;
-        })
-      );
-    }
+        if (iss.field === 'declared_value' && cleanValue) {
+          setShipmentDetails((s) => ({ ...s, declaredValue: parseFloat(cleanValue) }));
+        } else if (iss.field === 'gross_weight' && cleanValue) {
+          setShipmentDetails((s) => ({ ...s, totalWeight: parseFloat(cleanValue) }));
+        } else if (iss.field === 'quantity' && cleanValue) {
+          setShipmentDetails((s) => ({ ...s, quantity: parseInt(cleanValue, 10) }));
+        }
 
-    // Update Audit Trail
+        return {
+          ...iss,
+          status: 'corrected',
+          enteredValue: resolvedVal,
+          isBlocking: false
+        };
+      })
+    );
+
     setAuditRecords((prev) =>
       prev.map((rec) => {
-        const matchingIssue = (Array.isArray(backendResult?.issues) && backendResult.issues.length > 0 ? backendResult.issues : issues).find((i: ValidationIssue) => i.id === issueId);
-        if (matchingIssue && rec.field === matchingIssue.displayName) {
+        if (targetIss && rec.field === targetIss.displayName) {
           return {
             ...rec,
-            corrected: backendResult?.issues?.length ? matchingIssue.enteredValue : extractSuggested(matchingIssue),
+            corrected: resolvedVal,
             status: 'Corrected',
             statusType: 'success'
           };
@@ -450,17 +594,9 @@ export const ShipmentProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     );
   };
 
-  // Issue Action: Edit Manually
+  // Issue Action: Edit Manually (always marks verified/updated & restores points)
   const editManually = async (issueId: string, customValue: string) => {
-    let backendResult: any = null;
-    try {
-      backendResult = await ApiService.editManually(shipmentDetails.shipmentNumber, issueId, customValue);
-      if (Array.isArray(backendResult?.issues) && backendResult.issues.length > 0) {
-        setIssues(backendResult.issues);
-      }
-    } catch {
-      // Offline fallback
-    }
+    ApiService.editManually(shipmentDetails.shipmentNumber, issueId, customValue).catch(() => {});
 
     const targetIssue = issues.find((i) => i.id === issueId);
     if (targetIssue) {
@@ -475,29 +611,34 @@ export const ShipmentProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         setShipmentDetails((s) => ({ ...s, seller: customValue }));
       } else if (targetIssue.field === 'buyer_company' || targetIssue.field === 'buyer_name') {
         setShipmentDetails((s) => ({ ...s, buyer: customValue }));
+      } else if (targetIssue.field === 'trade_corridor') {
+        const parts = customValue.split(/->|to|,/i).map((p) => p.trim()).filter(Boolean);
+        if (parts.length >= 2) {
+          setManualOriginCountry(parts[0]);
+          setManualDestinationCountry(parts[1]);
+        } else if (parts.length === 1) {
+          setManualDestinationCountry(parts[0]);
+        }
       }
     }
 
-    if (!Array.isArray(backendResult?.issues) || backendResult.issues.length === 0) {
-      setIssues((prev) =>
-        prev.map((iss) => {
-          if (iss.id === issueId) {
-            return {
-              ...iss,
-              status: 'updated',
-              enteredValue: customValue,
-              isBlocking: false
-            };
-          }
-          return iss;
-        })
-      );
-    }
+    setIssues((prev) =>
+      prev.map((iss) => {
+        if (iss.id === issueId) {
+          return {
+            ...iss,
+            status: 'updated',
+            enteredValue: customValue,
+            isBlocking: false
+          };
+        }
+        return iss;
+      })
+    );
 
     setAuditRecords((prev) =>
       prev.map((rec) => {
-        const matchingIssue = issues.find((i) => i.id === issueId);
-        if (matchingIssue && rec.field === matchingIssue.displayName) {
+        if (targetIssue && rec.field === targetIssue.displayName) {
           return {
             ...rec,
             corrected: customValue,
@@ -512,14 +653,7 @@ export const ShipmentProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   // Issue Action: Ignore
   const ignoreIssue = async (issueId: string) => {
-    try {
-      const backendResult = await ApiService.ignoreIssue(shipmentDetails.shipmentNumber, issueId);
-      if (Array.isArray(backendResult?.issues) && backendResult.issues.length > 0) {
-        setIssues(backendResult.issues);
-      }
-    } catch {
-      // Offline fallback
-    }
+    ApiService.ignoreIssue(shipmentDetails.shipmentNumber, issueId).catch(() => {});
 
     setIssues((prev) =>
       prev.map((iss) => {
@@ -589,7 +723,7 @@ export const ShipmentProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   };
 
   const submitForCustomsClearance = async () => {
-    if (!hasExtractedDocument) return;
+    if (!hasExtractedDocument || isSubmitting || isSubmitted) return;
     setIsSubmitting(true);
     try {
       const localDateTime = formatLocalDateTime(new Date());
@@ -633,7 +767,10 @@ export const ShipmentProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         aiNotes: aiNotes.length > 0 ? aiNotes : ['Document analyzed cleanly without rigid mandatory blocks.'],
         seller: shipmentDetails.seller || 'Not specified',
         buyer: shipmentDetails.buyer || 'Not specified',
-        lineItems: shipmentDetails.productDescription || 'Not specified'
+        lineItems: shipmentDetails.productDescription || 'Not specified',
+        createdByUserId: authUser?.id || '',
+        createdByUserName: authUser?.fullName || '',
+        createdByRole: authUser?.role || ''
       };
 
       const res = await ApiService.submitCustomsClearance(
@@ -679,7 +816,10 @@ export const ShipmentProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           detectedIssues: detectedIssues.length > 0 ? detectedIssues : ['All validation checks cleared successfully.'],
           suggestedCorrections: aiNotes.length > 0 ? aiNotes : ['Document analyzed cleanly without rigid mandatory blocks.'],
           auditRecords: auditRecords,
-          submissionReference: res.submissionReference
+          submissionReference: res.submissionReference,
+          createdByUserId: authUser?.id || '',
+          createdByUserName: authUser?.fullName || '',
+          createdByRole: authUser?.role || ''
         };
         addReport(newReport);
       }
@@ -705,6 +845,7 @@ export const ShipmentProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     setIsNoteSaved(false);
     setIsSubmitted(false);
     setSubmissionRef(null);
+    scrollToTop();
   };
 
   return (
@@ -720,6 +861,7 @@ export const ShipmentProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
         authUser,
         loginUser,
+        updateAuthUser,
         logoutUser,
 
         shipmentDetails,
@@ -763,6 +905,7 @@ export const ShipmentProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         reports,
         addReport,
         deleteReport,
+        deleteReportsBulk,
 
         lastExtractedFields,
 

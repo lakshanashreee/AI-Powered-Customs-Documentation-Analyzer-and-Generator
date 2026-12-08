@@ -11,7 +11,9 @@ public record AiChatRequest(
     string? ShipmentId = null,
     string? Context = null,
     List<AiChatMessage>? History = null,
-    string? Source = "copilot"
+    string? Source = "copilot",
+    string? UserId = null,
+    string? UserRole = null
 );
 
 public record AiChatResponse(

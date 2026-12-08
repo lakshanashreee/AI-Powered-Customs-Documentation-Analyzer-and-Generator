@@ -1,6 +1,6 @@
 export type IssueSeverity = 'critical' | 'warning' | 'passed';
 
-export type IssueStatus = 'open' | 'corrected' | 'added' | 'updated' | 'ignored';
+export type IssueStatus = 'open' | 'corrected' | 'added' | 'updated' | 'ignored' | 'needs_verification';
 
 export interface BoundingBox {
   id: string;
@@ -40,6 +40,9 @@ export interface UploadedDocument {
   status: 'extracted' | 'processing' | 'queued' | 'error';
   progress?: number;
   uploadedAt: string;
+  previewUrl?: string;
+  previewText?: string;
+  mimeType?: string;
   extractedSummary?: {
     invoiceNumber: string;
     seller: string;
@@ -87,7 +90,7 @@ export interface AuditRecord {
   field: string;
   original: string;
   corrected: string;
-  status: 'Corrected' | 'Added' | 'Updated' | 'Needs note' | 'Ignored' | 'Passed';
+  status: 'Corrected' | 'Added' | 'Updated' | 'Needs note' | 'Needs verification' | 'Ignored' | 'Passed';
   statusType: 'success' | 'warning' | 'info' | 'danger';
   note?: string;
 }
@@ -182,5 +185,11 @@ export interface ReportItem {
   suggestedCorrections: string[];
   auditRecords?: AuditRecord[];
   submissionReference?: string;
+  createdByUserId?: string;
+  createdByUserName?: string;
+  createdByRole?: string;
+  isDeletedByUser?: boolean;
+  userLifecycleStatus?: string;
+  deletedByUserAt?: string;
 }
 

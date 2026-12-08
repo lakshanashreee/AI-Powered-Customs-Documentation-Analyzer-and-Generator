@@ -1,4 +1,4 @@
-﻿import React from 'react';
+import React from 'react';
 import { TrendingUp, ShieldCheck, Zap, FileCheck2 } from 'lucide-react';
 
 export const ReportsDashboardView: React.FC = () => {
@@ -10,7 +10,7 @@ export const ReportsDashboardView: React.FC = () => {
           Customs Documentation & AI Analytics
         </h1>
         <p className="text-sm text-gray-500 mt-1">
-          Real-time performance indicators from PaddleOCR document ingestion and Qwen compliance reasoning.
+          Real-time performance indicators from document ingestion and Qwen compliance reasoning.
         </p>
       </div>
 
@@ -29,7 +29,7 @@ export const ReportsDashboardView: React.FC = () => {
 
         <div className="bg-white p-5 rounded-2xl border border-gray-200 shadow-card">
           <div className="flex items-center justify-between text-gray-500 text-xs font-semibold">
-            <span>PaddleOCR Confidence</span>
+            <span>Extraction Confidence</span>
             <Zap className="w-4 h-4 text-cb-gold-dark" />
           </div>
           <span className="text-3xl font-extrabold text-gray-950 mt-2 block">98.4%</span>
@@ -112,16 +112,16 @@ export const ReportsDashboardView: React.FC = () => {
             AI & Backend Integration Architecture
           </h2>
           <div className="p-4 rounded-2xl bg-amber-50/70 border border-amber-200 text-xs text-amber-950 space-y-2">
-            <span className="font-bold block text-sm">PaddleOCR + Qwen Model + .NET Web API</span>
+            <span className="font-bold block text-sm">AI Extraction + Qwen Model + .NET Web API</span>
             <p className="leading-relaxed text-amber-900">
               The frontend is designed with decoupled API contracts:
             </p>
             <ul className="list-disc pl-4 space-y-1 text-amber-900">
               <li>
-                <strong>PaddleOCR:</strong> Extracts structured invoice key-value pairs (INV#, totals, items, gross weight, buyer/seller addresses).
+                <strong>AI Extraction Engine:</strong> Extracts structured invoice key-value pairs (INV#, totals, items, gross weight, buyer/seller addresses).
               </li>
               <li>
-                <strong>Qwen Model:</strong> Evaluates trade compliance, identifies missing HS codes, flags declared value discrepancies, and generates human-readable correction guidance.
+                <strong>Qwen Model:</strong> Evaluates document integrity, identifies missing parties, values, or locations, and generates human-readable correction guidance.
               </li>
               <li>
                 <strong>.NET Web API:</strong> Handles document persistence, brokerage security, audit logging, and customs submission packets.

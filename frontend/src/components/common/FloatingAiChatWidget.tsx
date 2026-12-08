@@ -9,6 +9,7 @@ import {
 import { useShipment } from '../../context/ShipmentContext';
 import { ApiService } from '../../services/api';
 import { FormattedChatMessage } from '../../utils/formatChatMessage';
+import { computeScoreBreakdown } from '../../utils/scoreBreakdown';
 
 interface ChatMessage {
   id: string;
@@ -29,7 +30,8 @@ export const FloatingAiChatWidget: React.FC = () => {
     documents,
     reports,
     auditRecords,
-    customInvoiceName
+    customInvoiceName,
+    activeNavTab
   } = useShipment();
 
   const [isOpen, setIsOpen] = useState(false);
@@ -37,7 +39,7 @@ export const FloatingAiChatWidget: React.FC = () => {
     {
       id: 'welcome',
       sender: 'assistant',
-      text: 'Hello! I am your CrossBorder AI Customs Assistant. Ask me anything about HS classification, customs clearance rules, or flagged invoice discrepancies.',
+      text: 'Hello! I am your CrossBorder AI Copilot. Ask me anything about the dashboard, saved reports, score breakdowns, uploaded invoices, customs compliance, or general out-of-box questions.',
       timestamp: 'Just now'
     }
   ]);
@@ -80,12 +82,13 @@ export const FloatingAiChatWidget: React.FC = () => {
       : 'None uploaded yet';
 
     const docNames = documents.map((d) => d.fileName).join(', ') || 'None';
+    const scoreBreakdown = computeScoreBreakdown(issues);
     const reportsSummary = reports.length > 0
       ? reports.slice(0, 10).map((r) => `${r.reportId} (${r.invoiceName}, ${r.generatedDateTime}, ${r.status}, ${r.readinessScore}/100, Warn=${r.warnings})`).join(' | ')
       : 'None saved yet';
 
     return [
-      `Active Step: ${currentStep}`,
+      `Current View: ${activeNavTab} (Active Step: ${currentStep})`,
       `Shipment #${shipmentDetails.shipmentNumber}`,
       `Stored Invoice Name: ${customInvoiceName || documents[0]?.fileName || 'None'}`,
       `Invoice Number: ${shipmentDetails.invoiceNumber || 'Not listed'}`,
@@ -95,10 +98,10 @@ export const FloatingAiChatWidget: React.FC = () => {
       `Quantity: ${shipmentDetails.quantity || 0}`,
       `Declared Value: ${shipmentDetails.declaredValue || 0} ${shipmentDetails.currency || 'Unspecified'}`,
       `Weight: ${shipmentDetails.totalWeight || 0} kg`,
-      `HS Code: ${lastExtractedFields?.hsCode || 'Not listed'}`,
       `Corridor: ${shipmentDetails.originCountry || 'Unspecified'} -> ${shipmentDetails.destinationCountry || 'Unspecified'}`,
       `Products: ${lastExtractedFields?.items?.map((p: any, i: number) => `Product ${p.productIndex ?? i + 1}: ${p.description} (${p.totalPrice} ${p.currency || shipmentDetails.currency || ''})`).join('; ') || 'None'}`,
-      `Readiness Score: ${readinessScore}/100 (Critical=${criticalCount}, OpenWarnings=${warningsCount})`,
+      `Readiness Score: ${readinessScore}/100 (${scoreBreakdown.formulaText}) [Critical=${criticalCount}, OpenWarnings=${warningsCount}]`,
+      `Score Deductions: ${scoreBreakdown.deductions.map((d) => `${d.field} (${d.points} pts: ${d.reason})`).join('; ') || 'None'}`,
       `Fixed in Active Session: ${fixedIssues || 'None'}`,
       `Ignored in Active Session: ${ignoredIssues || 'None'}`,
       `Open Discrepancies: ${openIssues || 'None'}`,
@@ -170,10 +173,10 @@ export const FloatingAiChatWidget: React.FC = () => {
   };
 
   const quickPrompts = [
+    'How do I use the dashboard and reports?',
     'List all saved report names',
-    'What issues were fixed in the recent report?',
-    'What HS code should I use?',
-    'Is my shipment ready for customs?'
+    'Why is my readiness score at its value?',
+    'Difference between CIF and DDP?'
   ];
 
   return (

@@ -169,7 +169,10 @@ public record SubmitClearanceRequest(
     List<string>? AiNotes = null,
     string? Seller = null,
     string? Buyer = null,
-    string? LineItems = null
+    string? LineItems = null,
+    string? CreatedByUserId = null,
+    string? CreatedByUserName = null,
+    string? CreatedByRole = null
 );
 
 public record CustomsSubmissionResponse(

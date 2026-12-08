@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { Header } from './components/common/Header';
 import { Stepper } from './components/common/Stepper';
 import { Step1UploadDetails } from './components/step1_upload/Step1UploadDetails';
@@ -6,6 +6,7 @@ import { Step2ValidationSummary } from './components/step2_validation_summary/St
 import { Step3ReviewWorkbench } from './components/step3_review_workbench/Step3ReviewWorkbench';
 import { Step4ReportSubmit } from './components/step4_report_submit/Step4ReportSubmit';
 import { GeneratedReportsView } from './components/reports/GeneratedReportsView';
+import { AdminReportsDashboardView } from './components/reports/AdminReportsDashboardView';
 import { HelpSupportView } from './components/help/HelpSupportView';
 import { AccountProfileView } from './components/account/AccountProfileView';
 import { LoginPage } from './components/auth/LoginPage';
@@ -15,10 +16,20 @@ import { useShipment } from './context/ShipmentContext';
 export const AppContent: React.FC = () => {
   const { currentStep, activeNavTab, authUser, loginUser, hasExtractedDocument } = useShipment();
 
+  useEffect(() => {
+    window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+    document.documentElement.scrollTop = 0;
+    document.body.scrollTop = 0;
+  }, [activeNavTab, currentStep, authUser?.id]);
+
   // If user is not authenticated, render the Login Page
   if (!authUser) {
     return <LoginPage onLoginSuccess={loginUser} />;
   }
+
+  const isAdmin =
+    String(authUser?.id || '').toLowerCase() === 'user-2' ||
+    String(authUser?.role || '').toLowerCase().includes('admin');
 
   return (
     <div className="min-h-screen flex flex-col bg-cb-bg-page text-gray-900 font-sans selection:bg-cb-gold selection:text-black">
@@ -27,17 +38,19 @@ export const AppContent: React.FC = () => {
 
       {/* Main Content Area */}
       <main className="flex-1 pb-16">
-        {/* Render Generated Reports View */}
-        {activeNavTab === 'reports' && <GeneratedReportsView />}
+        {/* Render Reports View: Admin gets special Admin Reports Oversight Dashboard; Users get their own Reports View */}
+        {(activeNavTab === 'reports' || (isAdmin && activeNavTab !== 'account')) && (
+          isAdmin ? <AdminReportsDashboardView /> : <GeneratedReportsView />
+        )}
 
-        {/* Render Help & Support View with AI Assistant Chatbot */}
-        {activeNavTab === 'help' && <HelpSupportView />}
+        {/* Render Help & Support View (hidden for Admin) */}
+        {!isAdmin && activeNavTab === 'help' && <HelpSupportView />}
 
-        {/* Render Account Profile & Validation Preferences */}
+        {/* Render Account Profile */}
         {activeNavTab === 'account' && <AccountProfileView />}
 
-        {/* Render Shipments Workflow (Steps 1 to 4) */}
-        {activeNavTab === 'shipments' && (
+        {/* Render Shipments Workflow (Steps 1 to 4, hidden for Admin) */}
+        {!isAdmin && activeNavTab === 'shipments' && (
           <>
             {/* 4-Step Stepper Ribbon */}
             <Stepper />
@@ -64,9 +77,6 @@ export const AppContent: React.FC = () => {
             <span className="font-bold text-cb-brown">CrossBorder Ready</span>
             <span>·</span>
             <span>AI Customs Documentation Analyzer & Generator</span>
-          </div>
-          <div className="text-[11px] text-gray-400">
-            Authenticated as: <span className="font-semibold text-gray-700">{authUser.fullName}</span> ({authUser.role})
           </div>
         </div>
       </footer>

@@ -65,24 +65,23 @@ public class QwenComplianceService : IQwenReasoningService
             }
         }
 
-        // Built-in Qwen reasoning engine
+        // Built-in Qwen reasoning engine (focuses on Declared Value, Parties, Weight, Quantity, Route — HS code excluded)
         var (score, criticalCount, warningsCount, passedCount, issues) = _ruleEngine.EvaluateCompliance(shipment, invoiceData);
 
-        var (recCode, recDesc) = _ruleEngine.RecommendHsCode(invoiceData?.LineItemDescription ?? shipment.ProductDescription);
-
         var aiNotes = new List<string>();
-        if (issues.Any(i => i.Field == "hs_code" && i.Status == "open"))
-        {
-            aiNotes.Add($"Harmonized System tariff code is missing from invoice. Qwen AI recommended classification {recCode} ({recDesc}) based on '{shipment.ProductDescription}'.");
-        }
-        else
-        {
-            aiNotes.Add($"HS tariff code {invoiceData?.HsCode ?? recCode} verified against WCO classification schedules.");
-        }
-
         if (shipment.DeclaredValue > 0)
         {
             aiNotes.Add($"Declared cargo transaction value ({shipment.DeclaredValue:N2} {shipment.Currency}) verified from commercial invoice records.");
+        }
+
+        if (!string.IsNullOrWhiteSpace(shipment.Seller) || !string.IsNullOrWhiteSpace(invoiceData?.SellerName))
+        {
+            aiNotes.Add($"Seller / Issuer identified: {invoiceData?.SellerName ?? shipment.Seller}.");
+        }
+
+        if (!string.IsNullOrWhiteSpace(shipment.Buyer) || !string.IsNullOrWhiteSpace(invoiceData?.BuyerName))
+        {
+            aiNotes.Add($"Buyer / Consignee identified: {invoiceData?.BuyerName ?? shipment.Buyer}.");
         }
 
         if (shipment.TotalWeight > 0)
@@ -100,10 +99,10 @@ public class QwenComplianceService : IQwenReasoningService
         aiNotes.Add($"Route status: {origLabel} → {destLabel}.");
 
         var recommendedHsCode = new RecommendedHsCodeDto(
-            Code: recCode,
-            Confidence: 0.96,
-            Description: recDesc,
-            Chapter: $"Chapter {recCode[..2]}: Statutory Tariff Schedule"
+            Code: "N/A",
+            Confidence: 0.0,
+            Description: "HS validation disabled by design",
+            Chapter: "N/A"
         );
 
         return new QwenAnalysisResponse(

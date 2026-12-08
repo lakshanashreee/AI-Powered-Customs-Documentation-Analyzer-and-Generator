@@ -1,4 +1,4 @@
-﻿import React, { useRef, useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   Upload,
   FileText,
@@ -19,7 +19,9 @@ import {
   Loader2,
   Search,
   Table as TableIcon,
-  Pencil
+  Pencil,
+  Eye,
+  X
 } from 'lucide-react';
 import { useShipment } from '../../context/ShipmentContext';
 import { ExtractedCustomsField } from '../../types';
@@ -50,27 +52,13 @@ export const Step1UploadDetails: React.FC = () => {
   const [activeTab, setActiveTab] = useState<'summary' | 'all_fields' | 'spreadsheet'>('summary');
   const [categoryFilter, setCategoryFilter] = useState<string>('All');
   const [searchQuery, setSearchQuery] = useState<string>('');
+  const [isPreviewOpen, setIsPreviewOpen] = useState<boolean>(false);
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files[0]) {
       addDocument(e.target.files[0]);
+      e.target.value = '';
     }
-  };
-
-  const handleLoadSampleCsv = () => {
-    const sampleCsvContent = `InvoiceNumber,InvoiceDate,SellerName,SellerAddress,BuyerName,BuyerAddress,ItemDescription,HsCode,Quantity,UnitPrice,TotalAmount,Currency,GrossWeightKg,NetWeightKg,OriginCountry,DestinationCountry
-INV-2026-8841,2026-04-12,Apex Industrial Supplies Ltd.,74 Industrial Zone New Delhi 110020 India,TransGlobal Logistics Inc.,500 Gateway Blvd Dallas TX 75261 USA,Industrial Carbon Steel Ball Bearings,8482.10,500,12.50,6250.00,USD,145.00,132.50,India,USA`;
-    const sampleFile = new File([sampleCsvContent], 'commercial_invoice_sample.csv', { type: 'text/csv' });
-    addDocument(sampleFile);
-  };
-
-  const handleLoadB2BDatasetSample = () => {
-    const b2bCsvContent = `business_code,cust_number,name_customer,clear_date,buisness_year,doc_id,posting_date,document_create_date,due_in_date,invoice_currency,document type,total_open_amount,cust_payment_terms,invoice_id,item_description,gross_weight_kg
-U001,0200769623,WAL-MAR corp,2020-02-11 00:00:00,2020.0,1930438491.0,2020-01-26,2020-01-25,2020-02-10,USD,RV,54273.28,NAH4,1930438491.0,Commercial Retail Packaged Goods,385.5
-U001,0200980828,BEN E Enterprise,2019-08-08 00:00:00,2019.0,1929646410.0,2019-07-22,2019-07-22,2019-08-11,USD,RV,79656.60,NAD1,1929646410.0,Industrial Food Preparation Equipment,640.0
-CA02,0140105686,SYSC Logistics LLC,,2020.0,2960623488.0,2020-03-30,2020-03-30,2020-04-10,CAD,RV,3299.70,CA10,2960623488.0,Bulk Foodservice Consumables,120.0`;
-    const b2bFile = new File([b2bCsvContent], 'dataset_b2b_invoices.csv', { type: 'text/csv' });
-    addDocument(b2bFile);
   };
 
   const handleDragOver = (e: React.DragEvent) => {
@@ -144,9 +132,6 @@ CA02,0140105686,SYSC Logistics LLC,,2020.0,2960623488.0,2020-03-30,2020-03-30,20
               <h1 className="text-2xl font-extrabold text-gray-950 tracking-tight">
                 AI Customs Invoice Analyzer
               </h1>
-              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-900 border border-amber-300">
-                PaddleOCR v4 + Qwen Engine
-              </span>
             </div>
             <p className="text-gray-500 mt-0.5 text-xs sm:text-sm">
               Upload any unstructured, unformatted, handwritten, or multi-column commercial invoice. Every field is extracted dynamically without rigid mandatory templates.
@@ -162,7 +147,7 @@ CA02,0140105686,SYSC Logistics LLC,,2020.0,2960623488.0,2020-03-30,2020-03-30,20
           </span>
           <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-gray-50 border border-gray-200 font-medium">
             <FileText className="w-3.5 h-3.5 text-gray-600" />
-            Handwritten & PDF
+            Handwritten Notes
           </span>
           <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-gray-50 border border-gray-200 font-medium">
             <FileSpreadsheet className="w-3.5 h-3.5 text-gray-600" />
@@ -179,28 +164,8 @@ CA02,0140105686,SYSC Logistics LLC,,2020.0,2960623488.0,2020-03-30,2020-03-30,20
               <span>Upload Commercial Document</span>
             </h2>
             <p className="text-xs text-gray-500">
-              Supports photos taken with mobile, handwritten notes, PDFs, or 20+ column spreadsheets. No manual data entry required.
+              Supports mobile photos, handwritten notes, scans, or 20+ column spreadsheets. One document at a time — no manual data entry required.
             </p>
-          </div>
-
-          {/* Sample Load Buttons */}
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={handleLoadSampleCsv}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-amber-200 bg-amber-50 hover:bg-amber-100 text-amber-900 text-xs font-semibold shadow-xs transition-colors"
-            >
-              <FileSpreadsheet className="w-3.5 h-3.5 text-cb-gold-dark" />
-              <span>Sample Invoice (CSV)</span>
-            </button>
-            <button
-              type="button"
-              onClick={handleLoadB2BDatasetSample}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-900 text-xs font-semibold shadow-xs transition-colors"
-            >
-              <TableIcon className="w-3.5 h-3.5 text-blue-700" />
-              <span>B2B Multi-Column Dataset</span>
-            </button>
           </div>
         </div>
 
@@ -229,10 +194,14 @@ CA02,0140105686,SYSC Logistics LLC,,2020.0,2960623488.0,2020-03-30,2020-03-30,20
           </div>
 
           <h3 className="text-sm font-bold text-gray-900">
-            Drag & drop your commercial invoice here
+            {documents.length > 0
+              ? 'Upload another file'
+              : 'Drag & drop your commercial invoice here'}
           </h3>
           <p className="text-xs text-gray-500 mt-1 max-w-md">
-            Works with photos of handwritten invoices, screenshots, PDFs, bills of lading, CSVs, or unformatted text files
+            {documents.length > 0
+              ? 'Uploading another file replaces the current document and starts a fresh extraction.'
+              : 'Works with photos of handwritten invoices, screenshots, bills of lading, CSVs, Excel files, or unformatted text files'}
           </p>
 
           <button
@@ -243,38 +212,44 @@ CA02,0140105686,SYSC Logistics LLC,,2020.0,2960623488.0,2020-03-30,2020-03-30,20
               fileInputRef.current?.click();
             }}
           >
-            Browse Files
+            {documents.length > 0 ? 'Upload Another File' : 'Browse Files'}
           </button>
         </div>
 
-        {/* Uploaded Documents List */}
+        {/* Uploaded Documents List (Single document, click to preview) */}
         {documents.length > 0 && (
           <div className="space-y-3 pt-2">
-            <h3 className="text-xs font-bold text-gray-500 uppercase tracking-wider">
-              Uploaded Document
-            </h3>
+            <div className="flex items-center justify-between">
+              <h3 className="text-xs font-bold text-gray-500 uppercase tracking-wider">
+                Uploaded Document
+              </h3>
+              <span className="text-[11px] text-gray-400">Click the document to preview</span>
+            </div>
             <div className="space-y-2">
               {documents.map((doc) => (
                 <div
                   key={doc.id}
-                  className="flex items-center justify-between p-3.5 rounded-2xl border border-gray-200 bg-gray-50/60 text-xs"
+                  onClick={() => setIsPreviewOpen(true)}
+                  className="flex items-center justify-between p-3.5 rounded-2xl border border-gray-200 bg-gray-50/60 hover:bg-amber-50/40 hover:border-cb-gold/70 cursor-pointer transition-colors text-xs"
+                  title="Click to preview uploaded document"
                 >
                   <div className="flex items-center space-x-3">
                     <div className="w-9 h-9 rounded-xl bg-amber-100 flex items-center justify-center text-cb-brown">
-                      {doc.fileName.endsWith('.pdf') ? (
-                        <FileText className="w-5 h-5 text-red-600" />
-                      ) : doc.fileName.endsWith('.csv') || doc.fileName.endsWith('.tsv') ? (
+                      {doc.fileName.toLowerCase().endsWith('.csv') || doc.fileName.toLowerCase().endsWith('.tsv') || doc.fileName.toLowerCase().endsWith('.xlsx') ? (
                         <FileSpreadsheet className="w-5 h-5 text-emerald-600" />
-                      ) : (
+                      ) : doc.fileName.toLowerCase().match(/\.(png|jpe?g|webp|bmp|tiff?)$/) ? (
                         <ImageIcon className="w-5 h-5 text-blue-600" />
+                      ) : (
+                        <FileText className="w-5 h-5 text-amber-700" />
                       )}
                     </div>
                     <div>
-                      <span className="font-bold text-gray-900 block">
-                        {doc.fileName}
+                      <span className="font-bold text-gray-900 flex items-center gap-1.5">
+                        <span>{doc.fileName}</span>
+                        <Eye className="w-3.5 h-3.5 text-cb-brown/70" />
                       </span>
                       <span className="text-[11px] text-gray-500">
-                        {doc.fileSize} · {doc.uploadedAt}
+                        {doc.fileSize} · {doc.uploadedAt} · Click to view
                       </span>
                     </div>
                   </div>
@@ -283,17 +258,20 @@ CA02,0140105686,SYSC Logistics LLC,,2020.0,2960623488.0,2020-03-30,2020-03-30,20
                     {doc.status === 'processing' ? (
                       <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-amber-100 text-amber-900 animate-pulse">
                         <Loader2 className="w-3.5 h-3.5 animate-spin text-amber-700" />
-                        Extracting with PaddleOCR...
+                        Extracting...
                       </span>
                     ) : (
                       <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                        Extracted by PaddleOCR
+                        Ready
                       </span>
                     )}
 
                     <button
-                      onClick={() => removeDocument(doc.id)}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        removeDocument(doc.id);
+                      }}
                       className="text-gray-400 hover:text-red-600 p-1.5 rounded-lg hover:bg-red-50 transition-colors"
                       title="Remove file"
                     >
@@ -312,7 +290,7 @@ CA02,0140105686,SYSC Logistics LLC,,2020.0,2960623488.0,2020-03-30,2020-03-30,20
             <div className="p-8 rounded-3xl bg-amber-50/60 border border-amber-200 text-center space-y-3 animate-pulse">
               <Loader2 className="w-8 h-8 text-amber-700 animate-spin mx-auto" />
               <h4 className="text-sm font-bold text-gray-950">
-                PaddleOCR & Qwen Model Extracting Invoice Data...
+                Extracting Invoice Data...
               </h4>
               <p className="text-xs text-gray-500 max-w-md mx-auto">
                 Transcribing document text, reading all custom columns, identifying quantities, declared values, and trade entities.
@@ -333,9 +311,6 @@ CA02,0140105686,SYSC Logistics LLC,,2020.0,2960623488.0,2020-03-30,2020-03-30,20
                         {structuredFields.length > 0 ? `${structuredFields.length} Fields Detected` : 'Manifest Ready'}
                       </span>
                     </h3>
-                    <p className="text-[11px] text-gray-500">
-                      Extracted from {activeDoc?.fileName} via dynamic schema-less PaddleOCR engine
-                    </p>
                   </div>
                 </div>
 
@@ -585,7 +560,7 @@ CA02,0140105686,SYSC Logistics LLC,,2020.0,2960623488.0,2020-03-30,2020-03-30,20
                         {shipmentDetails.totalWeight ? `${shipmentDetails.totalWeight} kg` : 'Not in document'}
                       </span>
                       <span className="text-[11px] text-gray-500 block">
-                        {lastExtractedFields?.hsCode ? `HS Code: ${lastExtractedFields.hsCode}` : 'Optional weight / HS'}
+                        Verified Gross Mass (Optional)
                       </span>
                     </div>
                   </div>
@@ -777,6 +752,62 @@ CA02,0140105686,SYSC Logistics LLC,,2020.0,2960623488.0,2020-03-30,2020-03-30,20
           </button>
         </div>
       </div>
+
+      {/* Uploaded Document Preview Modal */}
+      {isPreviewOpen && activeDoc && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in"
+          onClick={() => setIsPreviewOpen(false)}
+        >
+          <div
+            className="bg-white rounded-3xl max-w-4xl w-full max-h-[90vh] border border-gray-200 shadow-2xl flex flex-col overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-6 py-4 border-b border-gray-200 flex items-center justify-between bg-amber-50/50">
+              <div className="flex items-center gap-2.5">
+                <Eye className="w-4 h-4 text-cb-brown" />
+                <div>
+                  <h3 className="text-sm font-bold text-gray-950">{activeDoc.fileName}</h3>
+                  <p className="text-[11px] text-gray-500">{activeDoc.fileSize} · Uploaded Document Preview</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsPreviewOpen(false)}
+                className="p-1.5 rounded-full text-gray-400 hover:text-gray-700 hover:bg-gray-100 transition-colors"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-5 overflow-auto flex-1 bg-gray-50 flex items-center justify-center">
+              {activeDoc.previewUrl &&
+              (activeDoc.mimeType?.startsWith('image/') ||
+                /\.(png|jpe?g|webp|bmp|gif)$/i.test(activeDoc.fileName)) ? (
+                <img
+                  src={activeDoc.previewUrl}
+                  alt={activeDoc.fileName}
+                  className="max-w-full max-h-[72vh] object-contain rounded-xl shadow-md border border-gray-200 bg-white"
+                />
+              ) : activeDoc.previewText ? (
+                <pre className="w-full max-h-[70vh] overflow-auto p-4 rounded-2xl bg-white border border-gray-200 text-xs font-mono text-gray-800 whitespace-pre-wrap">
+                  {activeDoc.previewText}
+                </pre>
+              ) : activeDoc.previewUrl ? (
+                <iframe
+                  src={activeDoc.previewUrl}
+                  title={activeDoc.fileName}
+                  className="w-full h-[70vh] rounded-xl border border-gray-200 bg-white"
+                />
+              ) : (
+                <div className="text-xs text-gray-500 py-12">
+                  Preview is not available for this file format, but extracted data is displayed below.
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

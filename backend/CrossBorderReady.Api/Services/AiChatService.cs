@@ -89,8 +89,11 @@ public class AiChatService : IAiChatService
                 }
             }
 
-            var userPrompt = $"[ACTIVE SHIPMENT & PLATFORM CONTEXT]\n{enrichedContext}\n\n[USER QUESTION]\n{request.Message}\n\n" +
-                             "Provide an accurate, helpful, customs-compliant answer. Never invent placeholder company names or amounts if missing from context.";
+            var userPrompt = !enrichedContext.Contains("[OUT_OF_BOX_QUERY]")
+                ? $"[ACTIVE SHIPMENT & PLATFORM CONTEXT]\n{enrichedContext}\n\n[USER QUESTION]\n{request.Message}\n\n" +
+                  "Provide an accurate, helpful, customs-compliant answer grounded in the project context above without markdown symbols (#, **, *, |, backticks). Never invent fake companies or amounts."
+                : $"[USER QUESTION]\n{request.Message}\n\n" +
+                  "This is an out-of-box or general question. Answer accurately, clearly, and helpfully using plain text without markdown symbols (#, **, *, |, backticks).";
             messages.Add(new { role = "user", content = userPrompt });
 
             var ollamaPayload = new
@@ -127,7 +130,7 @@ public class AiChatService : IAiChatService
                         {
                             "List all report names and scores",
                             "What issues/warnings were fixed in the recent report?",
-                            "What HS code applies to my cargo?"
+                            "How do I fix missing document fields?"
                         },
                         Timestamp: DateTime.Now,
                         ModelUsed: $"{ollamaModel} (Direct Ollama GPU)"
@@ -154,18 +157,46 @@ public class AiChatService : IAiChatService
         }
 
         var parts = new List<string>();
-        if (!string.IsNullOrWhiteSpace(request.Context))
+        var normMsg = Regex.Replace(lowMsg, @"\b(?:rpt|report)\s*[-#]?\s*(\d+)\b", "rpt-$1");
+        var explicitRptIds = Regex.Matches(normMsg, @"\brpt-\d+\b").Select(m => m.Value).ToHashSet();
+
+        bool isDraftingOrOutOfBox = (Regex.IsMatch(normMsg, @"\b(write|draft|email|difference\s+between)\b")) &&
+            explicitRptIds.Count == 0 &&
+            !normMsg.Contains("crossborder") && !normMsg.Contains("dashboard") && !normMsg.Contains("generated reports");
+
+        bool isProjectOrDashboardQuery =
+            !isDraftingOrOutOfBox && (
+                explicitRptIds.Count > 0 ||
+                Regex.IsMatch(normMsg, @"\b(crossborder|dashboard|navigation|tabs?|step\s*[1-4]|uploads?|uploaded|uploading|validat(?:e|ion|ing)|review|fix|submit(?:ted|ting)?|reports?|score|readiness|account|profile|broker|strictness|help|faqs?|copilot|helpline|rename|delete|paddleocr|rapidocr|ocr|shipment|invoices?|manual|warnings?|critical|audit|hs\s*codes?|harmonized|this\s+project)\b")
+            );
+
+        if (isProjectOrDashboardQuery && !string.IsNullOrWhiteSpace(request.Context))
         {
             parts.Add($"[ACTIVE FRONTEND SHIPMENT & WORKBENCH STATE]\n{request.Context.Trim()}");
         }
 
+        if (normMsg.Contains("dashboard") || normMsg.Contains("how to use") || normMsg.Contains("how do i") || normMsg.Contains("platform") || normMsg.Contains("project") || normMsg.Contains("step ") || normMsg.Contains("feature") || normMsg.Contains("tab") || normMsg.Contains("hs code") || normMsg.Contains("hs ") || normMsg.Contains("harmonized"))
+        {
+            parts.Add(
+                "[CROSSBORDER READY FULL PLATFORM MAP]\n" +
+                "Navigation Tabs: Shipments (4-step gated workflow), Generated Reports (SQLite archive + search/status/destination filters + multi-select checkboxes + Export PDF / Export All combined single-PDF + View drawer + soft-red Delete confirmation, strictly scoped so only Admin Officer sees all users' reports while Shipper & Broker see only their own), Help (SQLite FAQs + AI Chatbot), Account (Personal Info + admin-verified read-only Company & Shipper Details for Shipper/Broker only, omitted for Admin Officer).\n" +
+                "Pipeline Steps: Step 1 Upload & Details (single-file upload & clickable preview, Customs Summary, All Extracted Fields, optional Rename Invoice Name, optional Manual Origin/Destination, multi-product Product 1..N extraction in native currency) -> Step 2 AI Validation (Readiness Score + Why score breakdown + Proceeds cleanly when Critical=0) -> Step 3 Review & Fix (Severity filter, Accept fix, Edit manually, Ignore, Invoice preview) -> Step 4 Report & Submit (Score Calculation breakdown, open warning badges, Exception Note, Download PDF, single-submit lock creating sequential RPT-1..N with local timestamp).\n" +
+                "HS Code Policy: HS code validation is NOT part of CrossBorder Ready's active pipeline (removed intentionally because most uploaded invoices and sample receipts do not contain HS codes; the app checks Declared Value & Currency, Seller, Buyer, Locations, Products, Weight, and Quantity).\n" +
+                "Score Formula: 100 base - 20 per open Critical - 6 per open Warning - 3 per Ignored notice (min floor 10)."
+            );
+        }
+
         try
         {
-            using var conn = new SqliteConnection(DatabaseInitializer.ConnectionString);
+            bool isAdminChat = string.Equals(request.UserId, "user-2", StringComparison.OrdinalIgnoreCase) ||
+                               (!string.IsNullOrWhiteSpace(request.UserRole) && request.UserRole.Contains("Admin", StringComparison.OrdinalIgnoreCase));
+
+            using var conn = new SqliteConnection(DatabaseInitializer.UsersConnectionString);
             await conn.OpenAsync();
+            using var adminConn = new SqliteConnection(DatabaseInitializer.AdminConnectionString);
+            await adminConn.OpenAsync();
 
             // 1. Live SQLite ValidationReports (ordered newest first) + structured JSON for scoped AI reasoning
-            var normMsg = Regex.Replace(lowMsg, @"\b(?:rpt|report)\s*[-#]?\s*(\d+)\b", "rpt-$1");
             var stopTokens = new HashSet<string> {
                 "what", "list", "show", "tell", "about", "everything", "report", "reports",
                 "invoice", "invoices", "recent", "latest", "last", "most", "saved", "names",
@@ -174,25 +205,52 @@ public class AiChatService : IAiChatService
                 "how", "does", "can", "you", "any", "has", "was", "were", "their", "have",
                 "will", "give", "find", "check", "mention", "out", "get", "status", "there", "please", "project", "analyze", "result", "results"
             };
-            var explicitRptIds = Regex.Matches(normMsg, @"\brpt-\d+\b").Select(m => m.Value).ToHashSet();
             var queryTokens = Regex.Split(normMsg, @"[^a-z0-9-]+")
                 .Where(t => (Regex.IsMatch(t, @"^(rpt-\d+|\d{2,})$") || (t.Length >= 4 && !stopTokens.Contains(t))) && t != "rpt")
                 .ToHashSet();
-            bool isConceptualHowTo = (lowMsg.Contains("how does") || lowMsg.Contains("how do i") || lowMsg.Contains("what is ") || lowMsg.Contains("calculate")) && !lowMsg.Contains("recent") && !lowMsg.Contains("list") && !lowMsg.Contains("saved") && !lowMsg.Contains("my ") && explicitRptIds.Count == 0;
-            bool asksReportsOrInvoice = !isConceptualHowTo && (lowMsg.Contains("report") || lowMsg.Contains("invoice") || lowMsg.Contains("recent") || lowMsg.Contains("latest") || lowMsg.Contains("fixed") || explicitRptIds.Count > 0 || lowMsg.Contains("warning") || lowMsg.Contains("issue") || queryTokens.Any(t => t.Length >= 4));
+            bool isConceptualHowTo = (lowMsg.Contains("how does") || lowMsg.Contains("how do i") || lowMsg.Contains("how to ") || lowMsg.Contains("what is ") || lowMsg.Contains("why does") || lowMsg.Contains("calculate")) && !lowMsg.Contains("recent") && !lowMsg.Contains("list") && !lowMsg.Contains("saved") && !lowMsg.Contains("my ") && explicitRptIds.Count == 0;
+            bool hasReportKeyword = lowMsg.Contains("report") || lowMsg.Contains("invoice") || lowMsg.Contains("recent") || lowMsg.Contains("latest") || lowMsg.Contains("fixed") || explicitRptIds.Count > 0 || lowMsg.Contains("warning") || lowMsg.Contains("issue") || lowMsg.Contains("submitted");
             bool asksRecentOnly = (lowMsg.Contains("recent") || lowMsg.Contains("latest") || lowMsg.Contains("last report")) && explicitRptIds.Count == 0;
 
-            using (var rptCmd = conn.CreateCommand())
+            using (var rptCmd = isAdminChat ? adminConn.CreateCommand() : conn.CreateCommand())
             {
-                rptCmd.CommandText = @"
-                    SELECT ReportId, ShipmentId, InvoiceName, GeneratedDateTime, Route, Status,
-                           IssuesCount, ReadinessScore, CriticalIssues, Warnings, PassedChecks,
-                           Seller, Buyer, LineItems, DetectedIssuesJson, SuggestedCorrectionsJson,
-                           AuditRecordsJson, SubmittedAt
-                    FROM ValidationReports
-                    ORDER BY GeneratedDateTime DESC, rowid DESC
-                    LIMIT 30;
-                ";
+                if (isAdminChat)
+                {
+                    rptCmd.CommandText = @"
+                        SELECT ReportId, ShipmentId, InvoiceName, GeneratedDateTime, Route, Status,
+                               IssuesCount, ReadinessScore, CriticalIssues, Warnings, PassedChecks,
+                               Seller, Buyer, LineItems, DetectedIssuesJson, SuggestedCorrectionsJson,
+                               AuditRecordsJson, SubmittedAt, CreatedByUserName, UserLifecycleStatus
+                        FROM AdminReports
+                        ORDER BY GeneratedDateTime DESC, rowid DESC
+                        LIMIT 30;
+                    ";
+                }
+                else if (!string.IsNullOrWhiteSpace(request.UserId))
+                {
+                    rptCmd.CommandText = @"
+                        SELECT ReportId, ShipmentId, InvoiceName, GeneratedDateTime, Route, Status,
+                               IssuesCount, ReadinessScore, CriticalIssues, Warnings, PassedChecks,
+                               Seller, Buyer, LineItems, DetectedIssuesJson, SuggestedCorrectionsJson,
+                               AuditRecordsJson, SubmittedAt, CreatedByUserName, 'Active' AS UserLifecycleStatus
+                        FROM ValidationReports
+                        WHERE LOWER(CreatedByUserId) = LOWER(@ChatUserId)
+                        ORDER BY GeneratedDateTime DESC, rowid DESC
+                        LIMIT 30;
+                    ";
+                    rptCmd.Parameters.AddWithValue("@ChatUserId", request.UserId.Trim());
+                }
+                else
+                {
+                    rptCmd.CommandText = @"
+                        SELECT ReportId, ShipmentId, InvoiceName, GeneratedDateTime, Route, Status,
+                               IssuesCount, ReadinessScore, CriticalIssues, Warnings, PassedChecks,
+                               Seller, Buyer, LineItems, DetectedIssuesJson, SuggestedCorrectionsJson,
+                               AuditRecordsJson, SubmittedAt, CreatedByUserName, 'Active' AS UserLifecycleStatus
+                        FROM ValidationReports
+                        WHERE 1 = 0;
+                    ";
+                }
                 var summaryLines = new List<string>();
                 var matchedBlocks = new List<string>();
                 var fallbackBlocks = new List<string>();
@@ -221,6 +279,8 @@ public class AiChatService : IAiChatService
                     string corrJson = reader.IsDBNull(15) ? "[]" : reader.GetString(15);
                     string auditJson = reader.IsDBNull(16) ? "[]" : reader.GetString(16);
                     string subRef = reader.IsDBNull(17) ? "" : reader.GetString(17);
+                    string submittedBy = reader.IsDBNull(18) ? "" : reader.GetString(18);
+                    string lifecycleStatus = reader.IsDBNull(19) || string.IsNullOrWhiteSpace(reader.GetString(19)) ? "Active" : reader.GetString(19);
 
                     var detectedList = new List<string>();
                     var fixedList = new List<string>();
@@ -282,6 +342,8 @@ public class AiChatService : IAiChatService
                         buyer,
                         lineItems,
                         submissionReference = subRef,
+                        submittedBy,
+                        lifecycleStatus,
                         fixedIssues = fixedList.Distinct().ToList(),
                         openIssues = openList.Distinct().ToList(),
                         ignoredIssues = ignoredList.Distinct().ToList(),
@@ -290,7 +352,7 @@ public class AiChatService : IAiChatService
                     });
 
                     summaryLines.Add(
-                        $"{rowIndex}. ReportID={reportId} | InvoiceName=\"{invName}\" | Shipment={shipId} | Generated={genTime} | Status={status} | Score={score}/100 | OpenIssues={issuesCount} (Crit={critCount}, Warn={warnCount}, Passed={passCount}) | Route={route} | Seller={seller} | Buyer={buyer}"
+                        $"{rowIndex}. ReportID={reportId} | InvoiceName=\"{invName}\" | Shipment={shipId} | SubmittedBy={submittedBy} | Lifecycle={lifecycleStatus} | Generated={genTime} | Status={status} | Score={score}/100 | OpenIssues={issuesCount} (Crit={critCount}, Warn={warnCount}, Passed={passCount}) | Route={route} | Seller={seller} | Buyer={buyer}"
                     );
 
                     string searchable = $"{reportId} {shipId} {invName} {seller} {buyer} {lineItems} {route}".ToLowerInvariant();
@@ -319,6 +381,8 @@ public class AiChatService : IAiChatService
                 }
 
                 var selectedDetails = matchedBlocks.Count > 0 ? matchedBlocks : fallbackBlocks;
+                bool matchedSavedReportEntity = matchedBlocks.Count > 0;
+                bool asksReportsOrInvoice = !isConceptualHowTo && (hasReportKeyword || matchedSavedReportEntity);
                 if (asksReportsOrInvoice)
                 {
                     var jsonOpts = new JsonSerializerOptions
@@ -353,8 +417,8 @@ public class AiChatService : IAiChatService
                 }
             }
 
-            // 3. SQLite FAQ entries (for Helpline or general workflow questions)
-            if (!asksReportsOrInvoice || (request.Source ?? "").Equals("helpline", StringComparison.OrdinalIgnoreCase))
+            // 3. SQLite FAQ entries (for Helpline or project workflow questions)
+            if (isProjectOrDashboardQuery || (request.Source ?? "").Equals("helpline", StringComparison.OrdinalIgnoreCase))
             {
                 using var cmd = conn.CreateCommand();
                 cmd.CommandText = "SELECT Category, Question, Answer FROM FaqItems ORDER BY SortOrder ASC;";
@@ -373,6 +437,11 @@ public class AiChatService : IAiChatService
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "Database context enrichment warning.");
+        }
+
+        if (parts.Count == 0)
+        {
+            parts.Add($"[OUT_OF_BOX_QUERY] {request.Message}");
         }
 
         return string.Join("\n\n", parts);
@@ -424,7 +493,7 @@ public class AiChatService : IAiChatService
 
         return new AiChatResponse(
             Response: reply,
-            SuggestedFollowUps: new List<string> { "List all report names", "What was fixed in the recent report?", "What is an HS code?" },
+            SuggestedFollowUps: new List<string> { "List all report names", "What was fixed in the recent report?", "How do I use the dashboard and reports?" },
             Timestamp: DateTime.Now,
             ModelUsed: "Emergency Offline Fallback"
         );

@@ -1,30 +1,48 @@
-﻿import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   User,
   Building2,
-  Sliders,
-  Shield,
   Pencil,
   Info,
   ChevronRight,
-  Key
+  Lock,
+  ShieldCheck
 } from 'lucide-react';
 import { ApiService } from '../../services/api';
+import { useShipment } from '../../context/ShipmentContext';
 
 export const AccountProfileView: React.FC = () => {
-  const [activeTab, setActiveTab] = useState<
-    'personal' | 'company' | 'validation' | 'security'
-  >('personal');
+  const { authUser, updateAuthUser } = useShipment();
+  const isAdminOfficer =
+    String(authUser?.id || '').toLowerCase() === 'user-2' ||
+    String(authUser?.role || '').toLowerCase().includes('admin');
 
+  const [activeTab, setActiveTab] = useState<'personal' | 'company'>('personal');
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
-  // Personal Info Form State (Original User Values from SQLite)
+  useEffect(() => {
+    if (isAdminOfficer && activeTab !== 'personal') {
+      setActiveTab('personal');
+    }
+  }, [isAdminOfficer, activeTab]);
+
+  // Committed profile values displayed in the top profile banner (only updated on load or Save Changes)
+  const [savedPersonalInfo, setSavedPersonalInfo] = useState({
+    fullName: '',
+    email: '',
+    phone: '',
+    jobTitle: '',
+    language: 'English (United States)',
+    timeZone: 'UTC'
+  });
+
+  // Personal Info Form Draft State (only persisted & reflected in banner after clicking Save Changes)
   const [personalInfo, setPersonalInfo] = useState({
     fullName: '',
     email: '',
     phone: '',
     jobTitle: '',
-    language: 'English',
+    language: 'English (United States)',
     timeZone: 'UTC'
   });
 
@@ -51,39 +69,30 @@ export const AccountProfileView: React.FC = () => {
     defaultOriginCountry: ''
   });
 
-  // Validation Preferences State
-  const [validationPreferences, setValidationPreferences] = useState({
-    strictness: 'Standard' as 'Basic' | 'Standard' | 'Strict',
-    autoValidateOnUpload: true,
-    highlightMissingFields: true,
-    flagValueCurrencyMismatches: true,
-    checkHsCodeOriginConsistency: true,
-    showAiExplanations: true,
-    defaultReportFormat: 'PDF' as 'PDF' | 'Excel'
-  });
-
-  // Load live profile from SQLite database
+  // Load live user-scoped profile from SQLite database
   useEffect(() => {
     const loadProfile = async () => {
       try {
-        const data = await ApiService.getProfile();
+        const data = await ApiService.getProfile(authUser?.id, authUser?.role);
         if (data) {
           if (data.personalInfo) {
-            setPersonalInfo({
-              fullName: data.personalInfo.fullName || '',
-              email: data.personalInfo.email || '',
+            const loadedPersonal = {
+              fullName: data.personalInfo.fullName || authUser?.fullName || '',
+              email: data.personalInfo.email || authUser?.email || '',
               phone: data.personalInfo.phoneNumber || '',
-              jobTitle: data.personalInfo.jobTitle || 'Logistics Lead',
-              language: data.personalInfo.preferredLanguage || 'English',
+              jobTitle: data.personalInfo.jobTitle || authUser?.jobTitle || 'Logistics Lead',
+              language: data.personalInfo.preferredLanguage || 'English (United States)',
               timeZone: data.personalInfo.timeZone || 'UTC'
-            });
+            };
+            setSavedPersonalInfo(loadedPersonal);
+            setPersonalInfo(loadedPersonal);
             setStats({
               invoicesChecked: Number(data.personalInfo.invoicesChecked || 0),
               errorsFixed: Number(data.personalInfo.errorsFixed || 0),
               reportsSubmitted: Number(data.personalInfo.reportsSubmitted || 0)
             });
           }
-          if (data.companyDetails) {
+          if (!isAdminOfficer && data.companyDetails) {
             setCompanyDetails({
               companyName: data.companyDetails.companyName || '',
               brokerAccountNumber: data.companyDetails.brokerAccountNumber || data.companyDetails.upsAccountNumber || '',
@@ -98,67 +107,94 @@ export const AccountProfileView: React.FC = () => {
               defaultIncoterms: data.companyDetails.defaultIncoterms || 'FOB',
               defaultOriginCountry: data.companyDetails.defaultCountryOfOrigin || ''
             });
+          } else if (isAdminOfficer) {
+            setCompanyDetails({
+              companyName: '',
+              brokerAccountNumber: '',
+              companyAddress: '',
+              country: '',
+              eoriNumber: '',
+              ein: '',
+              gstNumber: '',
+              defaultShipperName: '',
+              defaultShipperContact: '',
+              defaultCurrency: '',
+              defaultIncoterms: '',
+              defaultOriginCountry: ''
+            });
           }
         }
       } catch {
-        // Fallback to initial state
+        if (authUser) {
+          const fallbackPersonal = {
+            fullName: authUser.fullName || '',
+            email: authUser.email || '',
+            phone: '',
+            jobTitle: authUser.jobTitle || '',
+            language: 'English (United States)',
+            timeZone: 'UTC'
+          };
+          setSavedPersonalInfo(fallbackPersonal);
+          setPersonalInfo(fallbackPersonal);
+        }
       }
     };
     loadProfile();
-  }, []);
+  }, [authUser?.id, authUser?.role, isAdminOfficer]);
 
   const handleSave = async (sectionName: string) => {
+    const committedPersonal = {
+      ...personalInfo,
+      phone: isAdminOfficer ? '' : personalInfo.phone
+    };
     try {
       const payload = {
         personalInfo: {
-          fullName: personalInfo.fullName,
-          email: personalInfo.email,
-          phoneNumber: personalInfo.phone,
-          jobTitle: personalInfo.jobTitle,
-          preferredLanguage: personalInfo.language,
-          timeZone: personalInfo.timeZone,
+          fullName: committedPersonal.fullName,
+          email: committedPersonal.email,
+          phoneNumber: committedPersonal.phone,
+          jobTitle: committedPersonal.jobTitle,
+          preferredLanguage: committedPersonal.language,
+          timeZone: committedPersonal.timeZone,
           avatarUrl: null,
           invoicesChecked: stats.invoicesChecked,
           errorsFixed: stats.errorsFixed,
           reportsSubmitted: stats.reportsSubmitted
-        },
-        companyDetails: {
-          companyName: companyDetails.companyName,
-          brokerAccountNumber: companyDetails.brokerAccountNumber,
-          companyAddress: companyDetails.companyAddress,
-          country: companyDetails.country,
-          eoriNumber: companyDetails.eoriNumber,
-          ein: companyDetails.ein,
-          iecGstNumber: companyDetails.gstNumber,
-          defaultShipperName: companyDetails.defaultShipperName,
-          defaultShipperContact: companyDetails.defaultShipperContact,
-          defaultCurrency: companyDetails.defaultCurrency,
-          defaultIncoterms: companyDetails.defaultIncoterms,
-          defaultCountryOfOrigin: companyDetails.defaultOriginCountry
-        },
-        validationPreferences: {
-          validationStrictness: validationPreferences.strictness,
-          autoValidateOnUpload: validationPreferences.autoValidateOnUpload,
-          highlightMissingFields: validationPreferences.highlightMissingFields,
-          flagValueCurrencyMismatches: validationPreferences.flagValueCurrencyMismatches,
-          checkHsCodeOriginConsistency: validationPreferences.checkHsCodeOriginConsistency,
-          showAiExplanations: validationPreferences.showAiExplanations,
-          defaultReportFormat: validationPreferences.defaultReportFormat
         }
       };
       const res = await ApiService.updateProfile(payload);
-      if (res?.personalInfo) {
-        setStats({
-          invoicesChecked: Number(res.personalInfo.invoicesChecked || 0),
-          errorsFixed: Number(res.personalInfo.errorsFixed || 0),
-          reportsSubmitted: Number(res.personalInfo.reportsSubmitted || 0)
+      if (!res?.personalInfo) {
+        setToastMessage('Unable to reach backend database. Start or restart the .NET API on port 5000 and try again.');
+        setTimeout(() => setToastMessage(null), 4000);
+        return;
+      }
+
+      const persistedPersonal = {
+        fullName: res.personalInfo.fullName || committedPersonal.fullName,
+        email: res.personalInfo.email || committedPersonal.email,
+        phone: res.personalInfo.phoneNumber ?? committedPersonal.phone,
+        jobTitle: res.personalInfo.jobTitle || committedPersonal.jobTitle,
+        language: res.personalInfo.preferredLanguage || committedPersonal.language,
+        timeZone: res.personalInfo.timeZone || committedPersonal.timeZone
+      };
+      setStats({
+        invoicesChecked: Number(res.personalInfo.invoicesChecked || 0),
+        errorsFixed: Number(res.personalInfo.errorsFixed || 0),
+        reportsSubmitted: Number(res.personalInfo.reportsSubmitted || 0)
+      });
+      setSavedPersonalInfo(persistedPersonal);
+      setPersonalInfo(persistedPersonal);
+      if (authUser) {
+        updateAuthUser({
+          fullName: persistedPersonal.fullName,
+          jobTitle: persistedPersonal.jobTitle
         });
       }
       setToastMessage(`✓ ${sectionName} changes saved permanently to SQLite.`);
     } catch {
-      setToastMessage(`✓ ${sectionName} changes saved locally.`);
+      setToastMessage('Unable to save changes to SQLite. Ensure the .NET API is running.');
     }
-    setTimeout(() => setToastMessage(null), 3000);
+    setTimeout(() => setToastMessage(null), 3500);
   };
 
   return (
@@ -172,7 +208,9 @@ export const AccountProfileView: React.FC = () => {
           Account Profile
         </h1>
         <p className="text-xs sm:text-sm text-gray-600 mt-1">
-          Manage your profile, shipper details and AI customs documentation preferences.
+          {isAdminOfficer
+            ? 'Manage your personal administrator profile details.'
+            : 'Manage your personal details and view your admin-verified company & shipper record.'}
         </p>
       </div>
 
@@ -189,8 +227,8 @@ export const AccountProfileView: React.FC = () => {
           {/* Avatar with real user initials / icon */}
           <div className="relative">
             <div className="w-16 h-16 rounded-full overflow-hidden bg-amber-100 border-2 border-cb-gold flex items-center justify-center text-cb-brown font-extrabold text-xl shadow-sm">
-              {personalInfo.fullName ? (
-                personalInfo.fullName
+              {savedPersonalInfo.fullName ? (
+                savedPersonalInfo.fullName
                   .split(' ')
                   .map((w) => w[0])
                   .join('')
@@ -201,9 +239,9 @@ export const AccountProfileView: React.FC = () => {
               )}
             </div>
             <button
-              onClick={() => alert('Profile avatar is linked to your verified Shipper account')}
+              onClick={() => alert('Profile avatar is linked to your verified account')}
               className="absolute -bottom-1 -right-1 w-6 h-6 rounded-full bg-white border border-gray-300 flex items-center justify-center text-gray-600 hover:text-black shadow-xs transition-colors"
-              title="Verified Shipper"
+              title="Verified Account"
             >
               <Pencil className="w-3 h-3" />
             </button>
@@ -212,7 +250,7 @@ export const AccountProfileView: React.FC = () => {
           <div>
             <div className="flex items-center gap-2">
               <h2 className="text-xl font-bold text-gray-950">
-                {personalInfo.fullName || 'Shipper Account'}
+                {savedPersonalInfo.fullName || 'Account User'}
               </h2>
               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-600" />
@@ -220,11 +258,11 @@ export const AccountProfileView: React.FC = () => {
               </span>
             </div>
             <p className="text-xs text-gray-600 mt-0.5">
-              {personalInfo.jobTitle || 'Logistics Lead'}
-              {companyDetails.companyName ? ` · ${companyDetails.companyName}` : ''}
+              {savedPersonalInfo.jobTitle || 'Logistics Lead'}
+              {!isAdminOfficer && companyDetails.companyName ? ` · ${companyDetails.companyName}` : ''}
             </p>
             <p className="text-xs text-gray-400 font-mono mt-0.5">
-              {personalInfo.email || 'account@customs-ready.com'}
+              {savedPersonalInfo.email || 'account@customs-ready.com'}
             </p>
           </div>
         </div>
@@ -272,50 +310,22 @@ export const AccountProfileView: React.FC = () => {
               {activeTab === 'personal' && <ChevronRight className="w-4 h-4 text-cb-brown" />}
             </button>
 
-            <button
-              onClick={() => setActiveTab('company')}
-              className={`w-full flex items-center justify-between px-4 py-3.5 font-semibold transition-colors border-t border-gray-100 ${
-                activeTab === 'company'
-                  ? 'bg-amber-50 text-cb-brown border-l-4 border-cb-gold'
-                  : 'text-gray-700 hover:bg-gray-50'
-              }`}
-            >
-              <div className="flex items-center gap-2.5">
-                <Building2 className="w-4 h-4 text-gray-500" />
-                <span>Company & Shipper Details</span>
-              </div>
-              {activeTab === 'company' && <ChevronRight className="w-4 h-4 text-cb-brown" />}
-            </button>
-
-            <button
-              onClick={() => setActiveTab('validation')}
-              className={`w-full flex items-center justify-between px-4 py-3.5 font-semibold transition-colors border-t border-gray-100 ${
-                activeTab === 'validation'
-                  ? 'bg-amber-50 text-cb-brown border-l-4 border-cb-gold'
-                  : 'text-gray-700 hover:bg-gray-50'
-              }`}
-            >
-              <div className="flex items-center gap-2.5">
-                <Sliders className="w-4 h-4 text-gray-500" />
-                <span>Validation Preferences</span>
-              </div>
-              {activeTab === 'validation' && <ChevronRight className="w-4 h-4 text-cb-brown" />}
-            </button>
-
-            <button
-              onClick={() => setActiveTab('security')}
-              className={`w-full flex items-center justify-between px-4 py-3.5 font-semibold transition-colors border-t border-gray-100 ${
-                activeTab === 'security'
-                  ? 'bg-amber-50 text-cb-brown border-l-4 border-cb-gold'
-                  : 'text-gray-700 hover:bg-gray-50'
-              }`}
-            >
-              <div className="flex items-center gap-2.5">
-                <Shield className="w-4 h-4 text-gray-500" />
-                <span>Security</span>
-              </div>
-              {activeTab === 'security' && <ChevronRight className="w-4 h-4 text-cb-brown" />}
-            </button>
+            {!isAdminOfficer && (
+              <button
+                onClick={() => setActiveTab('company')}
+                className={`w-full flex items-center justify-between px-4 py-3.5 font-semibold transition-colors border-t border-gray-100 ${
+                  activeTab === 'company'
+                    ? 'bg-amber-50 text-cb-brown border-l-4 border-cb-gold'
+                    : 'text-gray-700 hover:bg-gray-50'
+                }`}
+              >
+                <div className="flex items-center gap-2.5">
+                  <Building2 className="w-4 h-4 text-gray-500" />
+                  <span>Company & Shipper Details</span>
+                </div>
+                {activeTab === 'company' && <ChevronRight className="w-4 h-4 text-cb-brown" />}
+              </button>
+            )}
           </div>
 
           {/* Helper Callout Box */}
@@ -356,35 +366,34 @@ export const AccountProfileView: React.FC = () => {
                     <input
                       type="email"
                       value={personalInfo.email}
-                      onChange={(e) => setPersonalInfo({ ...personalInfo, email: e.target.value })}
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 text-xs focus:border-cb-gold outline-none"
+                      readOnly
+                      disabled
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 bg-gray-50 text-gray-700 text-xs cursor-not-allowed outline-none"
                     />
                   </div>
                 </div>
 
-                {/* Phone & Job title */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div>
-                    <label className="block font-semibold text-gray-700 mb-1">Phone number</label>
-                    <input
-                      type="text"
-                      value={personalInfo.phone}
-                      onChange={(e) => setPersonalInfo({ ...personalInfo, phone: e.target.value })}
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 text-xs focus:border-cb-gold outline-none"
-                    />
-                  </div>
+                {/* Phone (hidden for Admin Officer) & Job title */}
+                <div className={`grid grid-cols-1 ${isAdminOfficer ? '' : 'sm:grid-cols-2'} gap-4`}>
+                  {!isAdminOfficer && (
+                    <div>
+                      <label className="block font-semibold text-gray-700 mb-1">Phone number</label>
+                      <input
+                        type="text"
+                        value={personalInfo.phone}
+                        onChange={(e) => setPersonalInfo({ ...personalInfo, phone: e.target.value })}
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 text-xs focus:border-cb-gold outline-none"
+                      />
+                    </div>
+                  )}
                   <div>
                     <label className="block font-semibold text-gray-700 mb-1">Job title / role</label>
-                    <select
+                    <input
+                      type="text"
                       value={personalInfo.jobTitle}
                       onChange={(e) => setPersonalInfo({ ...personalInfo, jobTitle: e.target.value })}
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 text-xs focus:border-cb-gold outline-none bg-white"
-                    >
-                      <option value="Logistics Manager">Logistics Manager</option>
-                      <option value="Customs Broker">Customs Broker</option>
-                      <option value="Supply Chain Director">Supply Chain Director</option>
-                      <option value="Compliance Officer">Compliance Officer</option>
-                    </select>
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 text-xs focus:border-cb-gold outline-none"
+                    />
                   </div>
                 </div>
 
@@ -441,7 +450,11 @@ export const AccountProfileView: React.FC = () => {
               <div className="flex items-center justify-end space-x-3 pt-3 border-t border-gray-100">
                 <button
                   type="button"
-                  onClick={() => alert('Changes discarded')}
+                  onClick={() => {
+                    setPersonalInfo(savedPersonalInfo);
+                    setToastMessage('Unsaved changes discarded.');
+                    setTimeout(() => setToastMessage(null), 2500);
+                  }}
                   className="px-4 py-2 rounded-xl text-xs font-semibold text-gray-600 hover:bg-gray-100 transition-colors"
                 >
                   Cancel
@@ -457,15 +470,28 @@ export const AccountProfileView: React.FC = () => {
             </div>
           )}
 
-          {/* TAB 2: COMPANY & SHIPPER DETAILS (Image 5 bottom) */}
-          {activeTab === 'company' && (
+          {/* TAB 2: COMPANY & SHIPPER DETAILS (Admin-Verified Read-Only; hidden for Admin Officer) */}
+          {!isAdminOfficer && activeTab === 'company' && (
             <div className="bg-white rounded-3xl p-6 sm:p-7 border border-gray-200 shadow-card space-y-6">
-              <div>
-                <h2 className="text-base font-bold text-gray-900">
-                  Company & Shipper Details
-                </h2>
-                <p className="text-xs text-gray-500 mt-0.5">
-                  Used to auto-fill invoices and check for mismatches with your shipment details.
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                <div>
+                  <h2 className="text-base font-bold text-gray-900">
+                    Company & Shipper Details
+                  </h2>
+                  <p className="text-xs text-gray-500 mt-0.5">
+                    Verified by the Admin Officer during credential issuance. Read-only record.
+                  </p>
+                </div>
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200 self-start sm:self-auto">
+                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
+                  <span>Admin Verified · Locked</span>
+                </span>
+              </div>
+
+              <div className="p-3.5 rounded-2xl bg-amber-50/70 border border-amber-200 text-xs text-amber-950 flex items-start gap-2.5">
+                <Lock className="w-4 h-4 text-amber-700 flex-shrink-0 mt-0.5" />
+                <p className="text-[11px] leading-relaxed">
+                  Company registration numbers, tax IDs, and default shipper details are locked because they are pre-verified by an administrator when issuing your account credentials.
                 </p>
               </div>
 
@@ -476,18 +502,20 @@ export const AccountProfileView: React.FC = () => {
                     <label className="block font-semibold text-gray-700 mb-1">Company name</label>
                     <input
                       type="text"
-                      value={companyDetails.companyName}
-                      onChange={(e) => setCompanyDetails({ ...companyDetails, companyName: e.target.value })}
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 text-xs focus:border-cb-gold outline-none"
+                      value={companyDetails.companyName || '—'}
+                      readOnly
+                      disabled
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 bg-gray-50 text-gray-700 text-xs cursor-not-allowed outline-none"
                     />
                   </div>
                   <div>
                     <label className="block font-semibold text-gray-700 mb-1">Customs broker account number</label>
                     <input
                       type="text"
-                      value={companyDetails.brokerAccountNumber}
-                      onChange={(e) => setCompanyDetails({ ...companyDetails, brokerAccountNumber: e.target.value })}
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 text-xs focus:border-cb-gold outline-none"
+                      value={companyDetails.brokerAccountNumber || '—'}
+                      readOnly
+                      disabled
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 bg-gray-50 text-gray-700 text-xs font-mono cursor-not-allowed outline-none"
                     />
                   </div>
                 </div>
@@ -498,24 +526,21 @@ export const AccountProfileView: React.FC = () => {
                     <label className="block font-semibold text-gray-700 mb-1">Company address</label>
                     <input
                       type="text"
-                      value={companyDetails.companyAddress}
-                      onChange={(e) => setCompanyDetails({ ...companyDetails, companyAddress: e.target.value })}
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 text-xs focus:border-cb-gold outline-none"
+                      value={companyDetails.companyAddress || '—'}
+                      readOnly
+                      disabled
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 bg-gray-50 text-gray-700 text-xs cursor-not-allowed outline-none"
                     />
                   </div>
                   <div>
                     <label className="block font-semibold text-gray-700 mb-1">Country</label>
-                    <select
-                      value={companyDetails.country}
-                      onChange={(e) => setCompanyDetails({ ...companyDetails, country: e.target.value })}
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 text-xs focus:border-cb-gold outline-none bg-white"
-                    >
-                      <option value="United Kingdom">United Kingdom</option>
-                      <option value="United States">United States</option>
-                      <option value="Canada">Canada</option>
-                      <option value="Germany">Germany</option>
-                      <option value="India">India</option>
-                    </select>
+                    <input
+                      type="text"
+                      value={companyDetails.country || '—'}
+                      readOnly
+                      disabled
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 bg-gray-50 text-gray-700 text-xs cursor-not-allowed outline-none"
+                    />
                   </div>
                 </div>
 
@@ -525,27 +550,30 @@ export const AccountProfileView: React.FC = () => {
                     <label className="block font-semibold text-gray-700 mb-1">EORI number</label>
                     <input
                       type="text"
-                      value={companyDetails.eoriNumber}
-                      onChange={(e) => setCompanyDetails({ ...companyDetails, eoriNumber: e.target.value })}
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 text-xs focus:border-cb-gold outline-none font-mono"
+                      value={companyDetails.eoriNumber || '—'}
+                      readOnly
+                      disabled
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 bg-gray-50 text-gray-700 text-xs font-mono cursor-not-allowed outline-none"
                     />
                   </div>
                   <div>
                     <label className="block font-semibold text-gray-700 mb-1">EIN</label>
                     <input
                       type="text"
-                      value={companyDetails.ein}
-                      onChange={(e) => setCompanyDetails({ ...companyDetails, ein: e.target.value })}
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 text-xs focus:border-cb-gold outline-none"
+                      value={companyDetails.ein || '—'}
+                      readOnly
+                      disabled
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 bg-gray-50 text-gray-700 text-xs font-mono cursor-not-allowed outline-none"
                     />
                   </div>
                   <div>
                     <label className="block font-semibold text-gray-700 mb-1">IEC / GST number</label>
                     <input
                       type="text"
-                      value={companyDetails.gstNumber}
-                      onChange={(e) => setCompanyDetails({ ...companyDetails, gstNumber: e.target.value })}
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 text-xs focus:border-cb-gold outline-none"
+                      value={companyDetails.gstNumber || '—'}
+                      readOnly
+                      disabled
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 bg-gray-50 text-gray-700 text-xs font-mono cursor-not-allowed outline-none"
                     />
                   </div>
                 </div>
@@ -558,9 +586,10 @@ export const AccountProfileView: React.FC = () => {
                     </label>
                     <input
                       type="text"
-                      value={companyDetails.defaultShipperName}
-                      onChange={(e) => setCompanyDetails({ ...companyDetails, defaultShipperName: e.target.value })}
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 text-xs focus:border-cb-gold outline-none"
+                      value={companyDetails.defaultShipperName || '—'}
+                      readOnly
+                      disabled
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 bg-gray-50 text-gray-700 text-xs cursor-not-allowed outline-none"
                     />
                   </div>
                   <div>
@@ -569,9 +598,10 @@ export const AccountProfileView: React.FC = () => {
                     </label>
                     <input
                       type="text"
-                      value={companyDetails.defaultShipperContact}
-                      onChange={(e) => setCompanyDetails({ ...companyDetails, defaultShipperContact: e.target.value })}
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 text-xs focus:border-cb-gold outline-none"
+                      value={companyDetails.defaultShipperContact || '—'}
+                      readOnly
+                      disabled
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 bg-gray-50 text-gray-700 text-xs cursor-not-allowed outline-none"
                     />
                   </div>
                 </div>
@@ -580,366 +610,37 @@ export const AccountProfileView: React.FC = () => {
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                   <div>
                     <label className="block font-semibold text-gray-700 mb-1">Default currency</label>
-                    <select
-                      value={companyDetails.defaultCurrency}
-                      onChange={(e) => setCompanyDetails({ ...companyDetails, defaultCurrency: e.target.value })}
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 text-xs focus:border-cb-gold outline-none bg-white"
-                    >
-                      <option value="GBP — British Pound">GBP — British Pound</option>
-                      <option value="USD — US Dollar">USD — US Dollar</option>
-                      <option value="EUR — Euro">EUR — Euro</option>
-                      <option value="CAD — Canadian Dollar">CAD — Canadian Dollar</option>
-                    </select>
+                    <input
+                      type="text"
+                      value={companyDetails.defaultCurrency || '—'}
+                      readOnly
+                      disabled
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 bg-gray-50 text-gray-700 text-xs cursor-not-allowed outline-none"
+                    />
                   </div>
                   <div>
                     <label className="block font-semibold text-gray-700 mb-1">Default Incoterms</label>
-                    <select
-                      value={companyDetails.defaultIncoterms}
-                      onChange={(e) => setCompanyDetails({ ...companyDetails, defaultIncoterms: e.target.value })}
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 text-xs focus:border-cb-gold outline-none bg-white"
-                    >
-                      <option value="DAP — Delivered at Place">DAP — Delivered at Place</option>
-                      <option value="DDP — Delivered Duty Paid">DDP — Delivered Duty Paid</option>
-                      <option value="FOB — Free on Board">FOB — Free on Board</option>
-                      <option value="CIF — Cost, Insurance and Freight">CIF — Cost, Insurance and Freight</option>
-                    </select>
+                    <input
+                      type="text"
+                      value={companyDetails.defaultIncoterms || '—'}
+                      readOnly
+                      disabled
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 bg-gray-50 text-gray-700 text-xs cursor-not-allowed outline-none"
+                    />
                   </div>
                   <div>
                     <label className="block font-semibold text-gray-700 mb-1">
                       Default country of origin
                     </label>
-                    <select
-                      value={companyDetails.defaultOriginCountry}
-                      onChange={(e) => setCompanyDetails({ ...companyDetails, defaultOriginCountry: e.target.value })}
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 text-xs focus:border-cb-gold outline-none bg-white"
-                    >
-                      <option value="United Kingdom">United Kingdom</option>
-                      <option value="United States">United States</option>
-                      <option value="Germany">Germany</option>
-                      <option value="India">India</option>
-                    </select>
-                  </div>
-                </div>
-
-                <p className="text-[11px] text-gray-400">
-                  Defaults apply to new invoices. Review the country of origin and customs IDs for each shipment before submitting.
-                </p>
-              </div>
-
-              {/* Action Buttons */}
-              <div className="flex items-center justify-end space-x-3 pt-3 border-t border-gray-100">
-                <button
-                  type="button"
-                  onClick={() => alert('Changes discarded')}
-                  className="px-4 py-2 rounded-xl text-xs font-semibold text-gray-600 hover:bg-gray-100 transition-colors"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleSave('Company Details')}
-                  className="px-5 py-2 rounded-xl text-xs font-bold bg-cb-gold hover:bg-cb-gold-hover text-cb-brown shadow-sm transition-all"
-                >
-                  Save Changes
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* TAB 3: VALIDATION PREFERENCES (Image 6) */}
-          {activeTab === 'validation' && (
-            <div className="bg-white rounded-3xl p-6 sm:p-7 border border-gray-200 shadow-card space-y-6">
-              <div>
-                <h2 className="text-base font-bold text-gray-900">
-                  Validation Preferences
-                </h2>
-                <p className="text-xs text-gray-500 mt-0.5">
-                  Choose how the AI checker reviews your customs documents.
-                </p>
-              </div>
-
-              <div className="divide-y divide-gray-100 text-xs">
-                {/* 1. Validation strictness */}
-                <div className="py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div>
-                    <span className="font-bold text-gray-900 block text-xs">Validation strictness</span>
-                    <span className="text-[11px] text-gray-500 block mt-0.5">
-                      Standard checks required fields, values and consistency.
-                    </span>
-                  </div>
-
-                  {/* Segmented Control */}
-                  <div className="flex bg-gray-100 p-1 rounded-xl border border-gray-200 text-xs font-semibold self-start sm:self-auto">
-                    {(['Basic', 'Standard', 'Strict'] as const).map((mode) => (
-                      <button
-                        key={mode}
-                        type="button"
-                        onClick={() =>
-                          setValidationPreferences({ ...validationPreferences, strictness: mode })
-                        }
-                        className={`px-4 py-1.5 rounded-lg transition-all ${
-                          validationPreferences.strictness === mode
-                            ? 'bg-amber-100/80 text-cb-brown border border-amber-300 font-bold shadow-xs'
-                            : 'text-gray-600 hover:text-black'
-                        }`}
-                      >
-                        {mode}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {/* 2. Auto-validate on invoice upload */}
-                <div className="py-4 flex items-center justify-between">
-                  <div className="pr-4">
-                    <span className="font-bold text-gray-900 block text-xs">
-                      Auto-validate on invoice upload
-                    </span>
-                    <span className="text-[11px] text-gray-500 block mt-0.5">
-                      Start AI validation as soon as an invoice is uploaded.
-                    </span>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setValidationPreferences({
-                        ...validationPreferences,
-                        autoValidateOnUpload: !validationPreferences.autoValidateOnUpload
-                      })
-                    }
-                    className={`w-11 h-6 rounded-full transition-colors relative flex items-center ${
-                      validationPreferences.autoValidateOnUpload ? 'bg-cb-gold' : 'bg-gray-300'
-                    }`}
-                  >
-                    <span
-                      className={`w-5 h-5 rounded-full bg-white shadow transform transition-transform ${
-                        validationPreferences.autoValidateOnUpload ? 'translate-x-5' : 'translate-x-1'
-                      }`}
+                    <input
+                      type="text"
+                      value={companyDetails.defaultOriginCountry || '—'}
+                      readOnly
+                      disabled
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 bg-gray-50 text-gray-700 text-xs cursor-not-allowed outline-none"
                     />
-                  </button>
-                </div>
-
-                {/* 3. Highlight missing fields */}
-                <div className="py-4 flex items-center justify-between">
-                  <div className="pr-4">
-                    <span className="font-bold text-gray-900 block text-xs">
-                      Highlight missing fields
-                    </span>
-                    <span className="text-[11px] text-gray-500 block mt-0.5">
-                      Mark required details that are missing from your documents.
-                    </span>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setValidationPreferences({
-                        ...validationPreferences,
-                        highlightMissingFields: !validationPreferences.highlightMissingFields
-                      })
-                    }
-                    className={`w-11 h-6 rounded-full transition-colors relative flex items-center ${
-                      validationPreferences.highlightMissingFields ? 'bg-cb-gold' : 'bg-gray-300'
-                    }`}
-                  >
-                    <span
-                      className={`w-5 h-5 rounded-full bg-white shadow transform transition-transform ${
-                        validationPreferences.highlightMissingFields ? 'translate-x-5' : 'translate-x-1'
-                      }`}
-                    />
-                  </button>
-                </div>
-
-                {/* 4. Flag value and currency mismatches */}
-                <div className="py-4 flex items-center justify-between">
-                  <div className="pr-4">
-                    <span className="font-bold text-gray-900 block text-xs">
-                      Flag value and currency mismatches
-                    </span>
-                    <span className="text-[11px] text-gray-500 block mt-0.5">
-                      Compare invoice totals and currencies with shipment details.
-                    </span>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setValidationPreferences({
-                        ...validationPreferences,
-                        flagValueCurrencyMismatches: !validationPreferences.flagValueCurrencyMismatches
-                      })
-                    }
-                    className={`w-11 h-6 rounded-full transition-colors relative flex items-center ${
-                      validationPreferences.flagValueCurrencyMismatches ? 'bg-cb-gold' : 'bg-gray-300'
-                    }`}
-                  >
-                    <span
-                      className={`w-5 h-5 rounded-full bg-white shadow transform transition-transform ${
-                        validationPreferences.flagValueCurrencyMismatches ? 'translate-x-5' : 'translate-x-1'
-                      }`}
-                    />
-                  </button>
-                </div>
-
-                {/* 5. Check HS code and country-of-origin consistency */}
-                <div className="py-4 flex items-center justify-between">
-                  <div className="pr-4">
-                    <span className="font-bold text-gray-900 block text-xs">
-                      Check HS code and country-of-origin consistency
-                    </span>
-                    <span className="text-[11px] text-gray-500 block mt-0.5">
-                      Identify inconsistencies across product and origin information.
-                    </span>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setValidationPreferences({
-                        ...validationPreferences,
-                        checkHsCodeOriginConsistency: !validationPreferences.checkHsCodeOriginConsistency
-                      })
-                    }
-                    className={`w-11 h-6 rounded-full transition-colors relative flex items-center ${
-                      validationPreferences.checkHsCodeOriginConsistency ? 'bg-cb-gold' : 'bg-gray-300'
-                    }`}
-                  >
-                    <span
-                      className={`w-5 h-5 rounded-full bg-white shadow transform transition-transform ${
-                        validationPreferences.checkHsCodeOriginConsistency ? 'translate-x-5' : 'translate-x-1'
-                      }`}
-                    />
-                  </button>
-                </div>
-
-                {/* 6. Show AI explanations for errors */}
-                <div className="py-4 flex items-center justify-between">
-                  <div className="pr-4">
-                    <span className="font-bold text-gray-900 block text-xs">
-                      Show AI explanations for errors
-                    </span>
-                    <span className="text-[11px] text-gray-500 block mt-0.5">
-                      Include the reason for each issue and suggested next steps.
-                    </span>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setValidationPreferences({
-                        ...validationPreferences,
-                        showAiExplanations: !validationPreferences.showAiExplanations
-                      })
-                    }
-                    className={`w-11 h-6 rounded-full transition-colors relative flex items-center ${
-                      validationPreferences.showAiExplanations ? 'bg-cb-gold' : 'bg-gray-300'
-                    }`}
-                  >
-                    <span
-                      className={`w-5 h-5 rounded-full bg-white shadow transform transition-transform ${
-                        validationPreferences.showAiExplanations ? 'translate-x-5' : 'translate-x-1'
-                      }`}
-                    />
-                  </button>
-                </div>
-
-                {/* 7. Default report format */}
-                <div className="py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div>
-                    <span className="font-bold text-gray-900 block text-xs">
-                      Default report format
-                    </span>
-                    <span className="text-[11px] text-gray-500 block mt-0.5">
-                      Choose the format used for report downloads.
-                    </span>
-                  </div>
-
-                  <div className="flex bg-gray-100 p-1 rounded-xl border border-gray-200 text-xs font-semibold self-start sm:self-auto">
-                    {(['PDF', 'Excel'] as const).map((fmt) => (
-                      <button
-                        key={fmt}
-                        type="button"
-                        onClick={() =>
-                          setValidationPreferences({
-                            ...validationPreferences,
-                            defaultReportFormat: fmt
-                          })
-                        }
-                        className={`px-5 py-1.5 rounded-lg transition-all ${
-                          validationPreferences.defaultReportFormat === fmt
-                            ? 'bg-amber-100/90 text-cb-brown border border-amber-300 font-bold shadow-xs'
-                            : 'text-gray-600 hover:text-black'
-                        }`}
-                      >
-                        {fmt}
-                      </button>
-                    ))}
                   </div>
                 </div>
-              </div>
-
-              {/* Action Buttons */}
-              <div className="flex items-center justify-end space-x-3 pt-3 border-t border-gray-100">
-                <button
-                  type="button"
-                  onClick={() => alert('Changes discarded')}
-                  className="px-4 py-2 rounded-xl text-xs font-semibold text-gray-600 hover:bg-gray-100 transition-colors"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleSave('Validation Preferences')}
-                  className="px-5 py-2 rounded-xl text-xs font-bold bg-cb-gold hover:bg-cb-gold-hover text-cb-brown shadow-sm transition-all"
-                >
-                  Save Changes
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* TAB 4: SECURITY & AI API KEYS */}
-          {activeTab === 'security' && (
-            <div className="bg-white rounded-3xl p-6 sm:p-7 border border-gray-200 shadow-card space-y-6">
-              <div>
-                <h2 className="text-base font-bold text-gray-900">Security & AI Endpoints</h2>
-                <p className="text-xs text-gray-500 mt-0.5">
-                  Manage broker credentials and AI engine connection keys.
-                </p>
-              </div>
-
-              <div className="space-y-4 text-xs">
-                <div className="p-4 rounded-2xl bg-amber-50/70 border border-amber-200 space-y-2">
-                  <div className="flex items-center gap-2 font-bold text-gray-900">
-                    <Key className="w-4 h-4 text-cb-gold-dark" />
-                    <span>PaddleOCR & Qwen Model Connection</span>
-                  </div>
-                  <p className="text-[11px] text-gray-600">
-                    Active backend bridge endpoint: <code className="font-mono bg-white px-1.5 py-0.5 rounded border border-gray-300">http://localhost:5000/api</code>
-                  </p>
-                </div>
-
-                <div>
-                  <label className="block font-semibold text-gray-700 mb-1">
-                    Broker Electronic Signature PIN
-                  </label>
-                  <input
-                    type="password"
-                    placeholder="Enter broker electronic signature PIN"
-                    className="w-full sm:w-64 px-3.5 py-2 rounded-xl border border-gray-300 text-xs focus:border-cb-gold outline-none"
-                  />
-                </div>
-              </div>
-
-              <div className="flex items-center justify-end pt-3 border-t border-gray-100">
-                <button
-                  type="button"
-                  onClick={() => handleSave('Security')}
-                  className="px-5 py-2 rounded-xl text-xs font-bold bg-cb-gold hover:bg-cb-gold-hover text-cb-brown shadow-sm"
-                >
-                  Save Changes
-                </button>
               </div>
             </div>
           )}

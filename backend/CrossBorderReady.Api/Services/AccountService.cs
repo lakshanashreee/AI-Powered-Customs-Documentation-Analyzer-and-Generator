@@ -25,50 +25,122 @@ public class AccountService : IAccountService
         _shipmentService = shipmentService;
     }
 
-    public async Task<AccountProfileDto> GetProfileAsync()
+    private static bool IsAdminUser(string? userId, string? userRole)
     {
-        using var connection = new SqliteConnection(DatabaseInitializer.ConnectionString);
-        await connection.OpenAsync();
+        return string.Equals(userId, "user-2", StringComparison.OrdinalIgnoreCase) ||
+               (!string.IsNullOrWhiteSpace(userRole) && userRole.Contains("Admin", StringComparison.OrdinalIgnoreCase));
+    }
 
-        // Fetch real-time activity metrics (0 fake numbers)
-        var (invoicesChecked, errorsFixed, reportsSubmitted) = await _shipmentService.GetActivityStatsAsync();
-
-        // 1. Fetch Personal Info from Users table
-        using var userCmd = connection.CreateCommand();
-        userCmd.CommandText = "SELECT FullName, Email, JobTitle FROM Users LIMIT 1";
+    public async Task<AccountProfileDto> GetProfileAsync(string? userId = null, string? userRole = null)
+    {
+        bool isAdmin = IsAdminUser(userId, userRole);
+        string resolvedUserId = userId ?? "";
         string fullName = "";
         string email = "";
         string jobTitle = "";
+        string resolvedRole = userRole ?? "";
+        string phoneNumber = "";
+        string preferredLanguage = "English (United States)";
+        string timeZone = "(GMT+00:00) London";
+
+        if (isAdmin)
+        {
+            // Fetch Admin profile strictly from separate crossborder_admin.db
+            using var adminConn = new SqliteConnection(DatabaseInitializer.AdminConnectionString);
+            await adminConn.OpenAsync();
+            using var adminCmd = adminConn.CreateCommand();
+            adminCmd.CommandText = !string.IsNullOrWhiteSpace(userId)
+                ? "SELECT Id, FullName, Email, JobTitle, Role, PhoneNumber, PreferredLanguage, TimeZone FROM AdminAccounts WHERE LOWER(Id) = LOWER(@UserId) LIMIT 1"
+                : "SELECT Id, FullName, Email, JobTitle, Role, PhoneNumber, PreferredLanguage, TimeZone FROM AdminAccounts LIMIT 1";
+            if (!string.IsNullOrWhiteSpace(userId))
+                adminCmd.Parameters.AddWithValue("@UserId", userId.Trim());
+
+            using var reader = await adminCmd.ExecuteReaderAsync();
+            if (await reader.ReadAsync())
+            {
+                resolvedUserId = reader.IsDBNull(0) ? resolvedUserId : reader.GetString(0);
+                fullName = reader.IsDBNull(1) ? "" : reader.GetString(1);
+                email = reader.IsDBNull(2) ? "" : reader.GetString(2);
+                jobTitle = reader.IsDBNull(3) ? "" : reader.GetString(3);
+                resolvedRole = reader.IsDBNull(4) ? resolvedRole : reader.GetString(4);
+                phoneNumber = reader.IsDBNull(5) ? "" : reader.GetString(5);
+                preferredLanguage = reader.IsDBNull(6) || string.IsNullOrWhiteSpace(reader.GetString(6)) ? "English (United States)" : reader.GetString(6);
+                timeZone = reader.IsDBNull(7) || string.IsNullOrWhiteSpace(reader.GetString(7)) ? "(GMT+00:00) London" : reader.GetString(7);
+            }
+
+            var (invoicesCheckedA, errorsFixedA, reportsSubmittedA) = await _shipmentService.GetActivityStatsAsync(resolvedUserId, resolvedRole);
+            var adminPersonal = new PersonalInfoDto
+            {
+                FullName = fullName,
+                Email = email,
+                PhoneNumber = phoneNumber,
+                JobTitle = jobTitle,
+                PreferredLanguage = preferredLanguage,
+                TimeZone = timeZone,
+                AvatarUrl = null,
+                InvoicesChecked = invoicesCheckedA,
+                ErrorsFixed = errorsFixedA,
+                ReportsSubmitted = reportsSubmittedA
+            };
+            return new AccountProfileDto(adminPersonal, new CompanyShipperDetailsDto(), _preferences);
+        }
+
+        // Non-admin Users: Fetch from crossborder_users.db
+        using var connection = new SqliteConnection(DatabaseInitializer.UsersConnectionString);
+        await connection.OpenAsync();
+
+        using var userCmd = connection.CreateCommand();
+        if (!string.IsNullOrWhiteSpace(userId))
+        {
+            userCmd.CommandText = "SELECT Id, FullName, Email, JobTitle, Role, PhoneNumber, PreferredLanguage, TimeZone FROM Users WHERE LOWER(Id) = LOWER(@UserId) LIMIT 1";
+            userCmd.Parameters.AddWithValue("@UserId", userId.Trim());
+        }
+        else
+        {
+            userCmd.CommandText = "SELECT Id, FullName, Email, JobTitle, Role, PhoneNumber, PreferredLanguage, TimeZone FROM Users LIMIT 1";
+        }
 
         using (var reader = await userCmd.ExecuteReaderAsync())
         {
             if (await reader.ReadAsync())
             {
-                fullName = reader.IsDBNull(0) ? "" : reader.GetString(0);
-                email = reader.IsDBNull(1) ? "" : reader.GetString(1);
-                jobTitle = reader.IsDBNull(2) ? "" : reader.GetString(2);
+                resolvedUserId = reader.IsDBNull(0) ? resolvedUserId : reader.GetString(0);
+                fullName = reader.IsDBNull(1) ? "" : reader.GetString(1);
+                email = reader.IsDBNull(2) ? "" : reader.GetString(2);
+                jobTitle = reader.IsDBNull(3) ? "" : reader.GetString(3);
+                resolvedRole = reader.IsDBNull(4) ? resolvedRole : reader.GetString(4);
+                phoneNumber = reader.IsDBNull(5) ? "" : reader.GetString(5);
+                preferredLanguage = reader.IsDBNull(6) || string.IsNullOrWhiteSpace(reader.GetString(6)) ? "English (United States)" : reader.GetString(6);
+                timeZone = reader.IsDBNull(7) || string.IsNullOrWhiteSpace(reader.GetString(7)) ? "(GMT+00:00) London" : reader.GetString(7);
             }
         }
+
+        var (invoicesChecked, errorsFixed, reportsSubmitted) = await _shipmentService.GetActivityStatsAsync(resolvedUserId, resolvedRole);
 
         var personalInfo = new PersonalInfoDto
         {
             FullName = fullName,
             Email = email,
-            PhoneNumber = "",
+            PhoneNumber = phoneNumber,
             JobTitle = jobTitle,
-            PreferredLanguage = "English",
-            TimeZone = "UTC",
+            PreferredLanguage = preferredLanguage,
+            TimeZone = timeZone,
             AvatarUrl = null,
             InvoicesChecked = invoicesChecked,
             ErrorsFixed = errorsFixed,
             ReportsSubmitted = reportsSubmitted
         };
 
-        // 2. Fetch Company & Shipper Details from ShipperProfiles table
-        using var shipperCmd = connection.CreateCommand();
-        shipperCmd.CommandText = "SELECT CompanyName, BrokerAccountNumber, CompanyAddress, Country, EoriNumber, Ein, IecGstNumber, DefaultShipperName, DefaultShipperContact, DefaultCurrency, DefaultIncoterms, DefaultCountryOfOrigin FROM ShipperProfiles LIMIT 1";
-
         CompanyShipperDetailsDto companyDetails = new();
+        using var shipperCmd = connection.CreateCommand();
+        shipperCmd.CommandText = @"
+            SELECT CompanyName, BrokerAccountNumber, CompanyAddress, Country, EoriNumber, Ein, IecGstNumber,
+                   DefaultShipperName, DefaultShipperContact, DefaultCurrency, DefaultIncoterms, DefaultCountryOfOrigin
+            FROM ShipperProfiles
+            WHERE LOWER(UserId) = LOWER(@UserId) OR LOWER(Id) = LOWER(@ProfileId)
+            LIMIT 1";
+        shipperCmd.Parameters.AddWithValue("@UserId", resolvedUserId);
+        shipperCmd.Parameters.AddWithValue("@ProfileId", $"profile-{resolvedUserId}");
 
         using (var reader = await shipperCmd.ExecuteReaderAsync())
         {
@@ -95,68 +167,89 @@ public class AccountService : IAccountService
         return new AccountProfileDto(personalInfo, companyDetails, _preferences);
     }
 
-    public async Task<AccountProfileDto> UpdateProfileAsync(AccountProfileDto updated)
+    public async Task<AccountProfileDto> UpdateProfileAsync(AccountProfileDto updated, string? userId = null, string? userRole = null)
     {
-        using var connection = new SqliteConnection(DatabaseInitializer.ConnectionString);
-        await connection.OpenAsync();
+        bool isAdmin = IsAdminUser(userId, userRole);
 
         if (updated.PersonalInfo != null)
         {
-            using var userCmd = connection.CreateCommand();
-            userCmd.CommandText = @"
-                UPDATE Users
-                SET FullName = @FullName,
-                    Email = @Email,
-                    JobTitle = @JobTitle
-                WHERE Id = (SELECT Id FROM Users LIMIT 1);
-            ";
-            userCmd.Parameters.AddWithValue("@FullName", updated.PersonalInfo.FullName ?? "");
-            userCmd.Parameters.AddWithValue("@Email", updated.PersonalInfo.Email ?? "");
-            userCmd.Parameters.AddWithValue("@JobTitle", updated.PersonalInfo.JobTitle ?? "");
-            await userCmd.ExecuteNonQueryAsync();
+            if (isAdmin)
+            {
+                using var adminConn = new SqliteConnection(DatabaseInitializer.AdminConnectionString);
+                await adminConn.OpenAsync();
+                using var adminCmd = adminConn.CreateCommand();
+                if (!string.IsNullOrWhiteSpace(userId))
+                {
+                    adminCmd.CommandText = @"
+                        UPDATE AdminAccounts
+                        SET FullName = @FullName,
+                            JobTitle = @JobTitle,
+                            PhoneNumber = @PhoneNumber,
+                            PreferredLanguage = @PreferredLanguage,
+                            TimeZone = @TimeZone
+                        WHERE LOWER(Id) = LOWER(@UserId);
+                    ";
+                    adminCmd.Parameters.AddWithValue("@UserId", userId.Trim());
+                }
+                else
+                {
+                    adminCmd.CommandText = @"
+                        UPDATE AdminAccounts
+                        SET FullName = @FullName,
+                            JobTitle = @JobTitle,
+                            PhoneNumber = @PhoneNumber,
+                            PreferredLanguage = @PreferredLanguage,
+                            TimeZone = @TimeZone
+                        WHERE Id = (SELECT Id FROM AdminAccounts LIMIT 1);
+                    ";
+                }
+                adminCmd.Parameters.AddWithValue("@FullName", updated.PersonalInfo.FullName ?? "");
+                adminCmd.Parameters.AddWithValue("@JobTitle", updated.PersonalInfo.JobTitle ?? "");
+                adminCmd.Parameters.AddWithValue("@PhoneNumber", updated.PersonalInfo.PhoneNumber ?? "");
+                adminCmd.Parameters.AddWithValue("@PreferredLanguage", updated.PersonalInfo.PreferredLanguage ?? "English (United States)");
+                adminCmd.Parameters.AddWithValue("@TimeZone", updated.PersonalInfo.TimeZone ?? "(GMT+00:00) London");
+                await adminCmd.ExecuteNonQueryAsync();
+            }
+            else
+            {
+                using var connection = new SqliteConnection(DatabaseInitializer.UsersConnectionString);
+                await connection.OpenAsync();
+                using var userCmd = connection.CreateCommand();
+                if (!string.IsNullOrWhiteSpace(userId))
+                {
+                    userCmd.CommandText = @"
+                        UPDATE Users
+                        SET FullName = @FullName,
+                            JobTitle = @JobTitle,
+                            PhoneNumber = @PhoneNumber,
+                            PreferredLanguage = @PreferredLanguage,
+                            TimeZone = @TimeZone
+                        WHERE LOWER(Id) = LOWER(@UserId);
+                    ";
+                    userCmd.Parameters.AddWithValue("@UserId", userId.Trim());
+                }
+                else
+                {
+                    userCmd.CommandText = @"
+                        UPDATE Users
+                        SET FullName = @FullName,
+                            JobTitle = @JobTitle,
+                            PhoneNumber = @PhoneNumber,
+                            PreferredLanguage = @PreferredLanguage,
+                            TimeZone = @TimeZone
+                        WHERE Id = (SELECT Id FROM Users LIMIT 1);
+                    ";
+                }
+                userCmd.Parameters.AddWithValue("@FullName", updated.PersonalInfo.FullName ?? "");
+                userCmd.Parameters.AddWithValue("@JobTitle", updated.PersonalInfo.JobTitle ?? "");
+                userCmd.Parameters.AddWithValue("@PhoneNumber", updated.PersonalInfo.PhoneNumber ?? "");
+                userCmd.Parameters.AddWithValue("@PreferredLanguage", updated.PersonalInfo.PreferredLanguage ?? "English (United States)");
+                userCmd.Parameters.AddWithValue("@TimeZone", updated.PersonalInfo.TimeZone ?? "(GMT+00:00) London");
+                await userCmd.ExecuteNonQueryAsync();
+            }
         }
 
-        if (updated.CompanyDetails != null)
-        {
-            using var cmd = connection.CreateCommand();
-            cmd.CommandText = @"
-                UPDATE ShipperProfiles
-                SET CompanyName = @CompanyName,
-                    BrokerAccountNumber = @BrokerAccountNumber,
-                    CompanyAddress = @CompanyAddress,
-                    Country = @Country,
-                    EoriNumber = @EoriNumber,
-                    Ein = @Ein,
-                    IecGstNumber = @IecGstNumber,
-                    DefaultShipperName = @DefaultShipperName,
-                    DefaultShipperContact = @DefaultShipperContact,
-                    DefaultCurrency = @DefaultCurrency,
-                    DefaultIncoterms = @DefaultIncoterms,
-                    DefaultCountryOfOrigin = @DefaultCountryOfOrigin
-                WHERE Id = (SELECT Id FROM ShipperProfiles LIMIT 1);
-            ";
-            cmd.Parameters.AddWithValue("@CompanyName", updated.CompanyDetails.CompanyName ?? "");
-            cmd.Parameters.AddWithValue("@BrokerAccountNumber", updated.CompanyDetails.BrokerAccountNumber ?? "");
-            cmd.Parameters.AddWithValue("@CompanyAddress", updated.CompanyDetails.CompanyAddress ?? "");
-            cmd.Parameters.AddWithValue("@Country", updated.CompanyDetails.Country ?? "");
-            cmd.Parameters.AddWithValue("@EoriNumber", updated.CompanyDetails.EoriNumber ?? "");
-            cmd.Parameters.AddWithValue("@Ein", updated.CompanyDetails.Ein ?? "");
-            cmd.Parameters.AddWithValue("@IecGstNumber", updated.CompanyDetails.IecGstNumber ?? "");
-            cmd.Parameters.AddWithValue("@DefaultShipperName", updated.CompanyDetails.DefaultShipperName ?? "");
-            cmd.Parameters.AddWithValue("@DefaultShipperContact", updated.CompanyDetails.DefaultShipperContact ?? "");
-            cmd.Parameters.AddWithValue("@DefaultCurrency", updated.CompanyDetails.DefaultCurrency ?? "USD");
-            cmd.Parameters.AddWithValue("@DefaultIncoterms", updated.CompanyDetails.DefaultIncoterms ?? "FOB");
-            cmd.Parameters.AddWithValue("@DefaultCountryOfOrigin", updated.CompanyDetails.DefaultCountryOfOrigin ?? "");
-
-            await cmd.ExecuteNonQueryAsync();
-        }
-
-        if (updated.ValidationPreferences != null)
-        {
-            _preferences = updated.ValidationPreferences;
-        }
-
-        _logger.LogInformation("Account profile updated in SQLite database");
-        return await GetProfileAsync();
+        _logger.LogInformation("Personal account profile updated in SQLite database for UserId={UserId} (IsAdmin={IsAdmin})", userId ?? "default", isAdmin);
+        return await GetProfileAsync(userId, userRole);
     }
 }
