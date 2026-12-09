@@ -16,23 +16,23 @@ KNOWLEDGE_DOCS = [
     # 1. PLATFORM OVERVIEW, NAVIGATION & DASHBOARD
     # ------------------------------------------------------------
     (
-        "CrossBorder Ready Dashboard Navigation Bar & App Sections",
-        "CrossBorder Ready has 4 main top-navigation sections: (1) Shipments (the interactive 4-step customs analysis workspace: Step 1 Upload & Details, Step 2 AI Validation, Step 3 Review & Fix, Step 4 Report & Submit), (2) Generated Reports (full archive table of submitted RPT-1..RPT-N reports with search, filters, slide-over details drawer, PDF/CSV export, and delete), (3) Help (searchable SQLite FAQ center and the Help Support AI Chatbot), and (4) Account (Personal Info stats, Company/Shipper IDs, and Validation Preferences). There is also a persistent bottom-right Floating AI Customs Copilot accessible on every page."
+        "CrossBorder Ready Dashboard Navigation Bar & Role-Based Views",
+        "For regular operational users (Customs Shipper Lead and Licensed Customs Broker), CrossBorder Ready has 4 top-navigation tabs: (1) Shipments (the interactive 4-step workflow: Step 1 Upload & Details, Step 2 AI Validation, Step 3 Review & Fix, Step 4 Report & Submit), (2) Reports (shows ONLY the logged-in user's own active reports with search, filters, checkboxes, Select, Delete (N) bulk delete, Export PDF (N) combined PDF, Export All combined PDF, slide-over View drawer, PDF download, and single Delete), (3) Help (searchable SQLite FAQ center and CrossBorder AI Assistant), and (4) Account (Personal Info where Email is locked + admin-verified read-only Company & Shipper Details). For Admin Officer (admin@crossborder.io), Shipments and Help tabs are removed: Admin lands directly on the Admin Reports Oversight Dashboard showing all submitters and Active vs Deleted-by-User records. A persistent Floating AI Customs Copilot stays available across pages."
     ),
     (
         "Strict 4-Step Gated Pipeline & Navigation Rules",
-        "The Shipments workflow enforces a strict sequential 4-step pipeline in the top Stepper: Step 1 Upload & Details -> Step 2 AI Validation -> Step 3 Review & Fix -> Step 4 Report & Submit. Steps 2, 3, and 4 remain locked until a real document has been uploaded and extracted in Step 1. Clicking Start Another Shipment Check resets the workflow back to Step 1 for a fresh invoice."
+        "The Shipments workflow enforces a strict sequential 4-step pipeline in the top Stepper: Step 1 Upload & Details -> Step 2 AI Validation -> Step 3 Review & Fix -> Step 4 Report & Submit. Steps 2, 3, and 4 remain locked until a single document has been uploaded and extracted in Step 1. Every navigation change automatically scrolls cleanly to the top of the page. Clicking Start Another Shipment Check resets the workflow back to Step 1 for a fresh invoice."
     ),
     (
-        "Login, Authentication & Demo User Accounts",
-        "CrossBorder Ready secures sessions via POST /api/auth/login with PBKDF2 SHA-256 (100,000 iterations, 16-byte random salt, constant-time FixedTimeEquals verification) and cb_jwt_ session tokens. Available seeded accounts include user@customs-ready.com, admin@crossborder.io, and broker@crossborder.io, selectable on the Login page. Logging out clears the active session token."
+        "Login, Authentication & Dual-Database Accounts",
+        "CrossBorder Ready secures restricted-access sign-in via POST /api/auth/login with PBKDF2 HMAC-SHA256 (100,000 iterations, 16-byte random salt, constant-time FixedTimeEquals verification). Operational accounts (user@customs-ready.com and broker@crossborder.io) live in crossborder_users.db, while the Admin Officer account (admin@crossborder.io) lives separately in crossborder_admin.db. Logging out clears the active session token."
     ),
     # ------------------------------------------------------------
     # 2. STEP-BY-STEP USER GUIDE (STEPS 1 TO 4)
     # ------------------------------------------------------------
     (
-        "Step 1 Upload & Details: Multi-Format OCR, Customs Summary, Rename & Manual Places",
-        "In Step 1 (Upload & Details), drag and drop or browse any document: PNG, JPG, WEBP, BMP photos or handwritten receipts, digital/scanned PDF, Word (.docx), Excel (.xlsx), CSV, TSV, TXT, or JSON. Uploaded files appear in the document queue where they can be removed. After extraction, the Live Extracted Customs Manifest card provides two tabs: (a) Customs Summary showing Invoice Number, Exporter/Seller, Buyer/Customer, optional Rename Invoice Name pencil control (stores a friendly custom name in Reports), optional inline manual inputs for Source/Origin and Destination (marked '(Manual)' in reports whenever edited), Declared Total in native currency, and itemized Product 1, Product 2... breakdown; and (b) All Extracted Fields showing every dynamic attribute filterable by category (All, Products, Compliance, Financial, Logistics, Parties, Identification, Custom) and searchable by keyword."
+        "Step 1 Upload & Details: Single-File Upload, Preview, Customs Summary & Manual Places",
+        "In Step 1 (Upload & Details), drag and drop or browse one document at a time (JPG, PNG, WEBP, Handwritten Notes, DOCX, XLSX, CSV, TXT, or JSON); uploading another file replaces the current file cleanly. Clicking any uploaded file opens an inline Uploaded Document Preview modal. After extraction, the Live Extracted Customs Manifest card provides two tabs: (a) Customs Summary showing Invoice Number, Exporter/Seller, Buyer/Customer, optional Rename Invoice Name pencil control, optional inline manual inputs for Source/Origin and Destination (marked '(Manual)' in reports whenever edited), Declared Total in native currency, and itemized Product 1, Product 2... breakdown; and (b) All Extracted Fields filterable by category and searchable by keyword."
     ),
     (
         "Step 2 AI Validation: Document Analysis, Score Reason & Non-Blocking Warnings",
@@ -40,18 +40,18 @@ KNOWLEDGE_DOCS = [
     ),
     (
         "Step 3 Review & Fix Workbench: Interactive Issues Table, Fixes & Invoice Preview",
-        "In Step 3 (Review & Fix), 4 KPI cards at the top show Clearance readiness (with progress bar and deduction total), Critical issues, Warnings, and Checks passed, followed by a live Score Breakdown strip showing the formula and per-item point impact. Below is a 2-column workbench: Left side lists all Issues found with a severity filter dropdown (All, Critical, Warning, Passed); Right side shows the AI EXPLANATION card with 3 actions: 'Accept fix' (applies the AI recommendation immediately), 'Edit manually' (opens a modal to type verified numbers/names), and 'Ignore' (marks the notice ignored at -3 pts instead of -6 pts). Clicking Re-validate or Download correction report updates/exports CSV. The interactive Invoice preview at the bottom highlights fields matching the selected issue."
+        "In Step 3 (Review & Fix), 4 KPI cards at the top show Clearance readiness (with progress bar and deduction total), Critical issues, Warnings, and Checks passed, followed by a live Score Breakdown strip showing the formula and per-item point impact. Below is a 2-column workbench: Left side lists all Issues found with a severity filter dropdown (All, Critical, Warning, Passed); Right side shows the AI EXPLANATION card with 3 actions: 'Accept fix' (applies the AI recommendation immediately), 'Edit manually' (opens a modal to type verified numbers/names), and 'Ignore' (marks the notice ignored at -3 pts instead of -6 pts). The interactive Invoice preview at the bottom highlights fields matching the selected issue."
     ),
     (
-        "Step 4 Report & Submit: Dossier, Score Breakdown, Audit Badges, Exports & Submission",
-        "In Step 4 (Report & Submit), the Correction Report page shows: (1) Extracted Document Attributes (collapsible dynamic PaddleOCR field grid), (2) AI Compliance Analysis card showing ACE/CDS eligibility badge, Readiness after fixes score, and the exact 'Why is the score X / 100?' breakdown listing every open/ignored deduction, (3) 3 severity cards showing exact open counts and point deductions plus corrected and ignored counts, (4) Field-by-field corrections table with exact status badges (Open warning (-6 pts), Critical (-20 pts), Ignored (-3 pts), Corrected, Added, Updated, Passed), (5) AI explanations & compliance notes, and (6) Right sidebar with dynamic Before you submit checklist, optional Additional Note / Justification textarea with Suggest note button, Download PDF (jsPDF) and Download CSV buttons, and the 'Submit for customs clearance' button which saves the permanent sequential RPT-N record to SQLite and opens the Submission Confirmation modal with reference CB-2026-..."
+        "Step 4 Report & Submit: Dossier, Score Breakdown, Audit Badges, PDF Download & Single-Submit Lock",
+        "In Step 4 (Report & Submit), the Correction Report page shows: (1) Extracted Document Attributes, (2) AI Compliance Analysis card showing ACE/CDS eligibility badge, Readiness after fixes score, and the exact 'Why is the score X / 100?' breakdown listing every open/ignored deduction, (3) 3 severity cards showing exact open counts and point deductions plus corrected and ignored counts, (4) Field-by-field corrections table with exact status badges (Open warning (-6 pts), Critical (-20 pts), Ignored (-3 pts), Corrected, Added, Updated, Passed), (5) AI explanations & compliance notes, and (6) Right sidebar with dynamic Before you submit checklist, optional Additional Note / Justification textarea with Suggest note button, Download PDF button (jsPDF), and 'Submit for customs clearance'. Once submitted, a unique sequential RPT-N record is stored in both SQLite databases and the submit button locks permanently to prevent duplicate filing."
     ),
     # ------------------------------------------------------------
-    # 3. GENERATED REPORTS, SEQUENTIAL IDS, RENAME & DELETE
+    # 3. GENERATED REPORTS, COMBINED PDF EXPORT & DUAL-DB DELETE
     # ------------------------------------------------------------
     (
-        "Generated Reports Dashboard: Filtering, Slide-Over Drawer, Export & Delete",
-        "The Generated Reports page displays all saved compliance reports from SQLite ordered newest first. Users can search by Report ID (e.g. RPT-1), Shipment ID, Invoice Name, Seller, or Buyer; filter by Status (All, Passed, Needs Review, Failed) and Destination; clear filters; or export everything using Export All CSV (CrossBorder_Customs_Reports.csv). Every row has 3 actions: (1) View opens the Slide-Over Report Details drawer showing Invoice information, Validation findings (Readiness, Critical, Warnings, Passed) with the exact 'Score reason' formula, Detected issues, and Audit Trail with color-coded badges; (2) Download generates a standalone PDF (or CSV from the drawer); (3) Delete opens a soft light-red confirmation modal warning 'Once deleted, you cannot get this report back' and calls DELETE /api/reports/{id}."
+        "Generated Reports & Admin Oversight Dashboard: Multi-Select Delete, Combined PDF & Dual-DB Isolation",
+        "The Reports page is strictly role-isolated: regular users see only their own active reports (crossborder_users.db), whereas Admin Officer sees all reports across all submitters with Submitted By attribution and Active vs Deleted-by-User lifecycle badges (crossborder_admin.db). Row checkboxes and the Select button reveal Delete (N) right before Export PDF (N), while Export All stays always open; both Export PDF (N) and Export All combine selected or all reports into one single multi-page PDF. When a user deletes a report, it is removed from their dashboard and crossborder_users.db while remaining archived in Admin's dashboard marked 'Deleted by <UserName>'; only Admin deletion permanently removes a report from both databases."
     ),
     (
         "Sequential Report IDs, Invoice Rename & Accurate Local Timestamps",
@@ -68,8 +68,8 @@ KNOWLEDGE_DOCS = [
     # 5. ACCOUNT PROFILE, HELP & DUAL CHATBOTS
     # ------------------------------------------------------------
     (
-        "Account Profile Page: Personal Metrics, Company Shipper IDs & Validation Strictness",
-        "The Account Profile page stores user and shipper defaults in SQLite (ShipperProfiles table) via GET/PUT /api/account/profile: Personal Info displays live cumulative stats (InvoicesChecked, ErrorsFixed, ReportsSubmitted), name, email, phone, job title, language, and timezone; Company Shipper Details stores CompanyName, BrokerAccountNumber, Address, Country, EORI Number, EIN, IEC/GST Number, Default Currency, Default Incoterms, and Default Country of Origin; Validation Preferences configures strictness (Basic, Standard, Strict), auto-validate, currency mismatch checks, Origin & Destination route checks, AI explanations toggle, and default report format (PDF or Excel)."
+        "Account Profile Page: Editable Personal Info, Locked Email & Admin-Verified Company Record",
+        "In Account Profile, changes made in Personal Info only apply to the profile header and SQLite after clicking Save Changes (PUT /api/account/profile), while Email is locked uneditable for every credential. For Customs Shipper Lead and Licensed Customs Broker, Company & Shipper Details (CompanyName, BrokerAccountNumber, EORI, EIN, IEC/GST, Default Currency, Incoterms, Country of Origin) are strictly read-only because they are verified by an administrator during credential issuance. For Admin Officer, Phone number, Company & Shipper Details, Validation Preferences, and Security are removed."
     ),
     (
         "HS Code Removal Policy: Why HS Code Is Not Part of CrossBorder Ready",
@@ -83,8 +83,8 @@ KNOWLEDGE_DOCS = [
     # 6. TECHNICAL ARCHITECTURE, ML TRAINING & DUAL-LAYER RAG
     # ------------------------------------------------------------
     (
-        "CrossBorder Ready Tech Stack, C# .NET 10 Backend & API Endpoints",
-        "CrossBorder Ready uses a 3-tier architecture: (1) React 18 + TypeScript + Vite + Tailwind CSS frontend on port 5173, (2) ASP.NET Core .NET 10 Minimal API backend (CrossBorderEngine.dll) on port 5000 managing SQLite WAL database (crossborder.db with Users, ShipperProfiles, ValidationReports, FaqItems), PBKDF2 authentication, compliance scoring, and live RAG enrichment, and (3) Python FastAPI AI/OCR service (v2.2.0) on port 8000 running Two-Pass Spatial RapidOCR, scikit-learn Clearance Risk ML, TF-IDF RAG, and Ollama crossborder-qwen on GPU."
+        "CrossBorder Ready Tech Stack, C# .NET 10 Backend & Dual-Database Design",
+        "CrossBorder Ready uses a 3-tier architecture: (1) React 18 + TypeScript + Vite + Tailwind CSS + jsPDF frontend on port 5173, (2) ASP.NET Core .NET 10 Minimal API backend (CrossBorderEngine) on port 5000 managing two separate SQLite WAL databases (crossborder_users.db for 2 user accounts, read-only ShipperProfiles, active user reports, and FAQs; crossborder_admin.db for 1 Admin account and the master AdminReports archive), PBKDF2 authentication, compliance scoring, and live RAG enrichment, and (3) Python FastAPI AI/OCR service (v2.2.0) on port 8000 running Two-Pass Spatial RapidOCR, scikit-learn Clearance Risk ML, TF-IDF RAG, and Ollama crossborder-qwen."
     ),
     (
         "Machine Learning Risk Model, Dual-Layer RAG & Custom LLM",

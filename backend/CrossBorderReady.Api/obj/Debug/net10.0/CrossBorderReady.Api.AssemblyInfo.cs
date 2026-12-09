@@ -13,7 +13,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("CrossBorderEngine")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+90ca81949c38b31e7ae86cf959216ef4a46bed29")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+7a651f5cd0a2cd43c78fa24ce9d84ab264eaf143")]
 [assembly: System.Reflection.AssemblyProductAttribute("CrossBorderEngine")]
 [assembly: System.Reflection.AssemblyTitleAttribute("CrossBorderEngine")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]

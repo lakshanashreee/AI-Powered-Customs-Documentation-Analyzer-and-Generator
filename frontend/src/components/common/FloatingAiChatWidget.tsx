@@ -31,8 +31,13 @@ export const FloatingAiChatWidget: React.FC = () => {
     reports,
     auditRecords,
     customInvoiceName,
-    activeNavTab
+    activeNavTab,
+    authUser
   } = useShipment();
+
+  const isAdmin =
+    String(authUser?.id || '').toLowerCase() === 'user-2' ||
+    String(authUser?.role || '').toLowerCase().includes('admin');
 
   const [isOpen, setIsOpen] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>([
@@ -172,12 +177,18 @@ export const FloatingAiChatWidget: React.FC = () => {
     ]);
   };
 
-  const quickPrompts = [
-    'How do I use the dashboard and reports?',
-    'List all saved report names',
-    'Why is my readiness score at its value?',
-    'Difference between CIF and DDP?'
-  ];
+  const quickPrompts = isAdmin
+    ? [
+        'List all saved reports with submitter and status',
+        'Which reports were deleted by users?',
+        'What are the issues in the recent report?'
+      ]
+    : [
+        'What issues are in my current invoice?',
+        'Why is my readiness score at its value?',
+        'List all saved reports and their scores',
+        'What are the issues in the recent report?'
+      ];
 
   return (
     <div className="fixed bottom-6 right-6 z-50 font-sans">
@@ -237,28 +248,23 @@ export const FloatingAiChatWidget: React.FC = () => {
             </div>
           </div>
 
-          {/* Active Context Banner */}
-          <div className="px-4 py-2 bg-amber-50/90 border-b border-amber-200/70 flex items-center justify-between text-[11px]">
-            <div className="flex items-center gap-1.5 truncate max-w-[240px]">
-              <span className="font-bold text-amber-900">Shipment #{shipmentDetails.shipmentNumber}:</span>
-              <span className="text-amber-800 truncate">{shipmentDetails.productDescription || 'Manifest'}</span>
-            </div>
-            <div className="flex items-center gap-1 flex-shrink-0">
-              {criticalCount > 0 && (
-                <span className="px-1.5 py-0.5 rounded font-bold bg-red-100 text-red-800 text-[10px]">
-                  {criticalCount} Crit
+          {/* Admin Oversight Banner */}
+          {isAdmin && (
+            <div className="px-4 py-2 bg-amber-50/90 border-b border-amber-200/70 flex items-center justify-between text-[11px]">
+              <div className="flex items-center gap-1.5 truncate max-w-[240px]">
+                <span className="font-bold text-amber-900">Admin Vault:</span>
+                <span className="text-amber-800 truncate">{reports.length} report(s)</span>
+              </div>
+              <div className="flex items-center gap-1 flex-shrink-0">
+                <span className="px-1.5 py-0.5 rounded font-bold bg-emerald-100 text-emerald-800 text-[10px]">
+                  {reports.filter((r) => !r.isDeletedByUser).length} Active
                 </span>
-              )}
-              {warningsCount > 0 && (
-                <span className="px-1.5 py-0.5 rounded font-bold bg-amber-200/90 text-amber-900 text-[10px]">
-                  {warningsCount} Warn
+                <span className="px-1.5 py-0.5 rounded font-bold bg-rose-100 text-rose-800 text-[10px]">
+                  {reports.filter((r) => r.isDeletedByUser).length} Deleted
                 </span>
-              )}
-              <span className="px-1.5 py-0.5 rounded font-bold bg-amber-200/80 text-amber-900 text-[10px]">
-                Score: {readinessScore}%
-              </span>
+              </div>
             </div>
-          </div>
+          )}
 
           {/* Messages Scroll Area */}
           <div className="flex-1 overflow-y-auto p-4 space-y-3.5 bg-gray-50/40 text-xs">

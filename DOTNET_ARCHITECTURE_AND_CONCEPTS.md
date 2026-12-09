@@ -1,4 +1,4 @@
-﻿# Comprehensive Guide to .NET Architecture, C# Concepts & Code Walkthrough
+# Comprehensive Guide to .NET Architecture, C# Concepts & Code Walkthrough
 
 > **Project:** CrossBorder Ready — AI-Powered Customs Documentation Analyzer & Generator  
 > **Backend Project:** `Backend/CrossBorderReady.Api/CrossBorderReady.Api.csproj`  

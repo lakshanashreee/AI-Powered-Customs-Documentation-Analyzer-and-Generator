@@ -113,7 +113,7 @@ export const HelpSupportView: React.FC = () => {
     {
       id: 'm1',
       sender: 'assistant',
-      text: 'Hi! I am powered by CrossBorder-Qwen. Ask me any new question about international customs regulations, HS classification, Incoterms, your uploaded invoice, or platform workflows.',
+      text: 'Hi! I am your CrossBorder Help Assistant. Ask me how to upload and preview invoices, navigate Steps 1 to 4, understand readiness score deductions, or export and manage your reports.',
       timestamp: 'Now'
     }
   ]);
@@ -315,7 +315,7 @@ export const HelpSupportView: React.FC = () => {
                   CrossBorder AI Assistant
                 </h3>
                 <p className="text-[11px] text-gray-500">
-                  Help with your shipment documents
+                  Platform workflow &amp; troubleshooting help
                 </p>
               </div>
             </div>
@@ -369,28 +369,28 @@ export const HelpSupportView: React.FC = () => {
             </span>
             <div className="flex flex-wrap gap-2">
               <button
-                onClick={() => handleSendMessage('How do I use the dashboard and generated reports?')}
+                onClick={() => handleSendMessage('How do I upload an invoice, preview it, and enter origin or destination?')}
                 className="text-[11px] font-semibold text-gray-700 bg-white border border-gray-300 hover:border-cb-gold hover:bg-amber-50/50 px-2.5 py-1 rounded-lg transition-colors"
               >
-                Dashboard & Reports guide
+                Upload &amp; preview guide
               </button>
               <button
-                onClick={() => handleSendMessage('What are the issues in the recent report?')}
+                onClick={() => handleSendMessage('How do the 4 pipeline steps work in CrossBorder Ready?')}
                 className="text-[11px] font-semibold text-gray-700 bg-white border border-gray-300 hover:border-cb-gold hover:bg-amber-50/50 px-2.5 py-1 rounded-lg transition-colors"
               >
-                Recent report issues
+                Step 1 to 4 workflow
               </button>
               <button
-                onClick={() => handleSendMessage('Why does my score deduct points?')}
+                onClick={() => handleSendMessage('Why does my readiness score deduct points?')}
                 className="text-[11px] font-semibold text-gray-700 bg-white border border-gray-300 hover:border-cb-gold hover:bg-amber-50/50 px-2.5 py-1 rounded-lg transition-colors"
               >
                 Score breakdown rules
               </button>
               <button
-                onClick={() => handleSendMessage('Difference between Bill of Lading and Air Waybill?')}
+                onClick={() => handleSendMessage('How do I select, export combined PDFs, or delete reports?')}
                 className="text-[11px] font-semibold text-gray-700 bg-white border border-gray-300 hover:border-cb-gold hover:bg-amber-50/50 px-2.5 py-1 rounded-lg transition-colors"
               >
-                Bill of Lading vs AWB
+                Export &amp; manage reports
               </button>
             </div>
           </div>

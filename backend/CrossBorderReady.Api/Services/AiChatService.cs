@@ -38,7 +38,7 @@ public class AiChatService : IAiChatService
             {
                 var client = _httpClientFactory.CreateClient();
                 using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-                cts.CancelAfter(TimeSpan.FromSeconds(35));
+                cts.CancelAfter(TimeSpan.FromSeconds(75));
 
                 var payload = new
                 {
@@ -74,7 +74,7 @@ public class AiChatService : IAiChatService
         {
             var client = _httpClientFactory.CreateClient();
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            cts.CancelAfter(TimeSpan.FromSeconds(35));
+            cts.CancelAfter(TimeSpan.FromSeconds(60));
 
             var messages = new List<object>();
             if (request.History != null)
@@ -102,7 +102,7 @@ public class AiChatService : IAiChatService
                 messages,
                 stream = false,
                 keep_alive = "30m",
-                options = new { temperature = 0.25, num_predict = 550 }
+                options = new { temperature = 0.2, num_predict = 1024, repeat_penalty = 1.12 }
             };
 
             var res = await client.PostAsJsonAsync(ollamaEndpoint, ollamaPayload, cts.Token);

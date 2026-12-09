@@ -187,8 +187,8 @@ def detect_currency_from_text(raw_text: str, hint: Optional[str] = None) -> str:
 # ============================================================
 async def call_qwen_chat(
     messages: List[Dict[str, str]],
-    timeout_sec: float = 25.0,
-    num_predict: int = 650,
+    timeout_sec: float = 55.0,
+    num_predict: int = 1024,
     temperature: float = 0.2,
     model_name: Optional[str] = None,
 ) -> Optional[str]:
@@ -206,6 +206,7 @@ async def call_qwen_chat(
                         "temperature": temperature,
                         "num_predict": num_predict,
                         "num_ctx": 4096,
+                        "repeat_penalty": 1.12,
                     },
                 },
             )
@@ -1581,7 +1582,8 @@ def build_scoped_context_for_llm(query: str, full_context: str) -> Tuple[Optiona
     q_norm = re.sub(r"\b(?:rpt|report)\s*[-#]?\s*(\d+)\b", r"rpt-\1", q_low)
     explicit_rpts = set(re.findall(r"\brpt-\d+\b", q_norm))
 
-    asks_list_all = any(p in q_norm for p in ["list out all", "list all", "all report", "report names", "all the report", "saved reports", "how many reports"])
+    asks_deleted = any(p in q_norm for p in ["deleted by user", "deleted by users", "deleted report", "which reports were deleted"])
+    asks_list_all = asks_deleted or any(p in q_norm for p in ["list out all", "list all", "all report", "report names", "all the report", "saved reports", "how many reports"])
     asks_recent = any(p in q_norm for p in ["recent report", "latest report", "last report", "newest report", "recent invoice", "latest invoice", "last invoice"])
 
     is_how_to_conceptual = any(
@@ -1645,12 +1647,22 @@ def build_scoped_context_for_llm(query: str, full_context: str) -> Tuple[Optiona
 
     # Pure report listing query without a specific report target -> return all saved reports completely
     if asks_list_all and not matched_reports and not asks_recent:
-        list_lines = [f"Saved Reports in Database ({len(reports_data)} total, newest first):"]
-        for idx, rpt in enumerate(reports_data, start=1):
+        target_rows = (
+            [r for r in reports_data if "deleted" in str(r.get("lifecycleStatus", "")).lower()]
+            if asks_deleted
+            else reports_data
+        )
+        if asks_deleted and not target_rows:
+            return "No reports have been marked as deleted by users in the database.", None, "", "direct"
+        header_label = "Reports Deleted by Users (Retained in Admin DB)" if asks_deleted else "Saved Reports in Database"
+        list_lines = [f"{header_label} ({len(target_rows)} total, newest first):"]
+        for idx, rpt in enumerate(target_rows, start=1):
+            sub_by = f", Submitted by: {rpt.get('submittedBy')}" if rpt.get("submittedBy") else ""
+            lc = f", State: {rpt.get('lifecycleStatus')}" if rpt.get("lifecycleStatus") else ""
             list_lines.append(
                 f"{idx}. {rpt.get('reportId')} - {rpt.get('invoiceName')} ({rpt.get('generatedDateTime')}) - "
                 f"Status: {rpt.get('status')}, Readiness Score: {rpt.get('readinessScore')}/100 "
-                f"(Critical: {rpt.get('criticalIssues', 0)}, Open Warnings: {rpt.get('warnings', 0)})"
+                f"(Critical: {rpt.get('criticalIssues', 0)}, Open Warnings: {rpt.get('warnings', 0)}){sub_by}{lc}"
             )
         return "\n".join(list_lines), None, "", "direct"
 
@@ -1768,18 +1780,18 @@ async def chat_assistant(req: ChatRequest):
         augmented_user_msg = (
             f"[VERIFIED REPORT RECORD]\n{scoped_context}\n\n"
             f"[USER QUESTION]\n{query}\n\n"
-            "Instructions: Write strictly 2 short plain sentences explaining practically what the open/fixed fields mean. State accurately: when Critical=0, submission is ALREADY unlocked because Warnings are non-blocking optional notices, and fixing warnings in Step 3 restores +6 pts each. Do NOT repeat the header or invent math. Plain text only, NO markdown symbols."
+            "Instructions: Write 2 to 4 complete plain sentences explaining practically what the open/fixed fields mean. State accurately: when Critical=0, submission is ALREADY unlocked because Warnings are non-blocking optional notices, and fixing warnings in Step 3 restores +6 pts each. Finish every sentence completely. Plain text only, NO markdown symbols."
         )
         llm_model = QWEN_MODEL
-        max_toks = 130
+        max_toks = 450
         temp = 0.12
     elif mode == "project":
         platform_overview = (
-            "CrossBorder Ready has 4 top navigation tabs:\n"
-            "1. Shipments Tab: Strict 4-step pipeline (Steps 2-4 stay locked until Step 1 upload): Step 1 Upload & Details (OCR upload, Customs Summary, All Extracted Fields, Rename Invoice Name, Manual Origin/Destination) -> Step 2 AI Validation (Score deduction breakdown, Extracted product check, Proceed when Critical=0) -> Step 3 Review & Fix (Accept fix, Edit manually, Ignore, Invoice preview) -> Step 4 Report & Submit (Correction Report, Download PDF/CSV, Submit creates RPT-N).\n"
-            "2. Generated Reports Tab: Search, Status/Destination filters, Export All CSV, View slide-over drawer (score reason, issues, audit trail), PDF/CSV download, and soft-red Delete button.\n"
-            "3. Help Tab: Searchable SQLite FAQs + AI Assistant Chatbot.\n"
-            "4. Account Tab: Personal stats, Company/Shipper IDs (BrokerAccountNumber, EORI, EIN, IEC/GST), and Validation Strictness.\n"
+            "CrossBorder Ready Platform Architecture:\n"
+            "1. Shipments Tab (Regular Users): Strict 4-step pipeline (Steps 2-4 stay locked until Step 1 upload): Step 1 Upload & Details (single-file upload, clickable preview modal, Customs Summary, All Extracted Fields, Rename Invoice Name, Manual Origin/Destination) -> Step 2 AI Validation (Score deduction breakdown, Extracted product check, Proceed when Critical=0) -> Step 3 Review & Fix (Accept fix, Edit manually, Ignore, Invoice preview) -> Step 4 Report & Submit (Correction Report, Download PDF, single-submit lock creating sequential RPT-N).\n"
+            "2. Reports Dashboard: Search, Status/Destination filters, row checkboxes + Select, Delete (N) bulk delete, Export PDF (N) combined single-PDF, Export All combined PDF, View slide-over drawer, and single Download PDF / Delete. Role-isolated so users see only their own active reports, while Admin lands directly on the Admin Oversight Dashboard seeing all submitters and Deleted-by-User archive.\n"
+            "3. Help Tab: Searchable SQLite FAQs + CrossBorder Help Assistant.\n"
+            "4. Account Tab: Editable Personal Info (email locked) + admin-verified read-only Company & Shipper Details for Shipper/Broker (omitted for Admin).\n"
             "HS Code Policy: HS codes are NOT part of CrossBorder Ready's active validation workflow (removed intentionally because most sample invoices/receipts omit HS codes; only Value, Currency, Seller, Buyer, Locations, Products, Weight, and Quantity are checked)."
         )
         augmented_user_msg = (
@@ -1787,27 +1799,27 @@ async def chat_assistant(req: ChatRequest):
             f"[ACTIVE CONTEXT]\n{scoped_context or 'No active document uploaded in Step 1.'}\n\n"
             f"[RELEVANT KNOWLEDGE]\n{rag_block or 'Use platform guide above.'}{hs_hint}\n\n"
             f"[USER QUESTION ({req.source or 'copilot'})]\n{query}\n\n"
-            "Instructions: Give a clear, complete summary using exact tab names and Step 1 to Step 4 order above without trailing bullets or invented details. Plain text only, NO markdown symbols (#, **, *, __, backticks, |)."
+            "Instructions: Give a clear, complete, concise summary using exact tab names and Step 1 to Step 4 order above without invented acronyms or bracket placeholders. Always finish cleanly in complete sentences. Plain text only, NO markdown symbols (#, **, *, __, backticks, |)."
         )
         llm_model = QWEN_MODEL
-        max_toks = 360
+        max_toks = 1024
         temp = 0.12
     else:
         optional_ref = f"\n\n[CUSTOMS REFERENCE]{hs_hint}\n{rag_block}" if (rag_block or hs_hint) else ""
         general_sys = (
             "You are a helpful, accurate AI assistant in CrossBorder Ready answering a general or out-of-box question "
             "(international trade, logistics documents, supplier/buyer email drafting, math, technology, or general knowledge). "
-            "Answer directly and concisely without mentioning internal Readiness Scores or Step 1-4 workflows unless the user asks about them. "
+            "Answer directly, completely, and concisely without cutting off mid-sentence and without mentioning internal Readiness Scores or Step 1-4 workflows unless the user asks about them. "
             "Write in clean plain text with NO markdown symbols (#, **, *, __, backticks, |)."
         )
         messages.insert(0, {"role": "system", "content": general_sys})
         augmented_user_msg = f"{query}{optional_ref}"
         llm_model = "qwen2.5:1.5b"
-        max_toks = 320
-        temp = 0.3
+        max_toks = 1024
+        temp = 0.25
     messages.append({"role": "user", "content": augmented_user_msg})
 
-    reply = await call_qwen_chat(messages, timeout_sec=35.0, num_predict=max_toks, temperature=temp, model_name=llm_model)
+    reply = await call_qwen_chat(messages, timeout_sec=55.0, num_predict=max_toks, temperature=temp, model_name=llm_model)
     clean_llm = clean_chat_output(reply) if reply else ""
 
     if verified_facts:
