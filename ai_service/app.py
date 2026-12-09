@@ -112,6 +112,7 @@ class AnalyzeRequest(BaseModel):
 # ============================================================
 CURRENCY_SYMBOLS = {
     "INR": "₹",
+    "PHP": "₱",
     "GBP": "£",
     "EUR": "€",
     "JPY": "¥",
@@ -132,52 +133,75 @@ def format_money(amount: float, currency: str) -> str:
     return amt_str
 
 
-def detect_currency_from_text(raw_text: str, hint: Optional[str] = None) -> str:
-    text = raw_text or ""
+def detect_currency_from_text(
+    raw_text: str,
+    hint: Optional[str] = None,
+    structured_hint: bool = True,
+) -> str:
+    text = normalize_ocr_spacing(raw_text or "")
     lower = text.lower()
 
-    # Priority 1: Explicit symbol or word in document text
-    # Note: RapidOCR frequently misreads handwritten ₹ as 天 before digits (e.g. 天326.00)
-    if (
-        "₹" in text
-        or re.search(r"\b(inr|rupees?|rs\.?)\b", lower)
-        or re.search(r"天\s*\d", text)
-        or (re.search(r"\bgst\b", lower) and re.search(r"\b[1-8]\d{5}\b", text))
-        or any(city in lower for city in ["madurai", "madural", "chennai", "mumbai", "bengaluru", "bangalore", "hyderabad", "kolkata", "new delhi"])
-    ):
+    # Priority 1: Explicit structured currency column/KV hint (from CSV/XLSX/KV)
+    h_up = (hint or "").strip().upper()
+    if structured_hint and h_up in CURRENCY_SYMBOLS and (h_up != "USD" or "$" in text or re.search(r"\busd\b", lower)):
+        return h_up
+
+    # Priority 2: Explicit currency symbols & ISO 3-letter codes FIRST (so '$1,475' beats company names like 'Euro Tech')
+    if "₹" in text or re.search(r"\b(inr|rs\.?)\b", lower) or re.search(r"天\s*\d", text):
         return "INR"
-
-    if (
-        "£" in text
-        or re.search(r"\b(gbp|pounds?|pence|sterling)\b", lower)
-        or re.search(r"\b[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}\b", text)
-        or any(city in lower for city in ["manchester", "london", "birmingham", "liverpool", "leeds", "glasgow"])
-    ):
+    if "£" in text or re.search(r"\bgbp\b", lower) or re.search(r"amount\s*\(\s*[£e]\s*\)", lower):
         return "GBP"
-
-    if "€" in text or re.search(r"\b(eur|euros?)\b", lower):
+    if "€" in text or re.search(r"\beur\b", lower):
         return "EUR"
-
-    if "¥" in text or re.search(r"\b(jpy|yen)\b", lower):
+    if "¥" in text or re.search(r"\bjpy\b", lower):
         return "JPY"
-    if re.search(r"\b(cny|rmb|yuan)\b", lower):
+    if re.search(r"\b(cny|rmb)\b", lower):
         return "CNY"
-
     if re.search(r"\bcad\b", lower):
         return "CAD"
     if re.search(r"\baud\b", lower):
         return "AUD"
     if re.search(r"\bsgd\b", lower):
         return "SGD"
-    if "$" in text or re.search(r"\b(usd|dollars?)\b", lower):
+    if "$" in text or re.search(r"\busd\b", lower):
         return "USD"
 
-    # Priority 2: Explicit hint from structured file/LLM if valid 3-letter currency code
-    if hint and hint.strip().upper() in CURRENCY_SYMBOLS:
-        # Only trust LLM "USD" hint if '$' or 'USD' wasn't invented for a non-USD doc
-        h = hint.strip().upper()
-        if h != "USD" or "$" in text or "usd" in lower:
-            return h
+    # Priority 2b: Spelled currency words ONLY if no symbol/ISO code was present
+    if re.search(r"\brupees?\b", lower):
+        return "INR"
+    if re.search(r"\b(pounds?|pence|sterling)\b", lower):
+        return "GBP"
+    if re.search(r"\beuros?\b", lower):
+        return "EUR"
+    if re.search(r"\byen\b", lower):
+        return "JPY"
+    if re.search(r"\byuan\b", lower):
+        return "CNY"
+    if re.search(r"\bdollars?\b", lower):
+        return "USD"
+
+    # Priority 3: Regional PIN/postcode & city fallbacks
+    if (
+        (re.search(r"\bgst\b", lower) and re.search(r"\b[1-8]\d{5}\b", text))
+        or re.search(r"\bmumbai\b|\bchennai\b|\bmadurai\b|\bmadural\b|\bbengaluru\b|\bbangalore\b|\bhyderabad\b|\bkolkata\b|\bnew\s+delhi\b|\bpanno\b", lower)
+    ):
+        return "INR"
+    if (
+        "₱" in text
+        or re.search(r"\b(?:php|pesos?)\b", lower)
+        or any(tok in lower for tok in ["marikina", "osca/pwd", "oscapwd", "quezon city", "makati", "manila"])
+    ):
+        return "PHP"
+    if (
+        re.search(r"(?:^|[\s,])([A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2})\b", text)
+        or re.search(r"\.co\.uk\b|\bengland\b|\bwales\b|\bscotland\b|\bkent\b|\bsort\s*code\b", lower)
+        or any(city in lower for city in ["manchester", "london", "birmingham", "liverpool", "leeds", "glasgow", "ashford"])
+    ):
+        return "GBP"
+
+    # Priority 4: Unstructured LLM fallback hint ONLY if nothing in the document identified currency
+    if not structured_hint and h_up in CURRENCY_SYMBOLS and (h_up != "USD" or "$" in text or re.search(r"\busd\b", lower)):
+        return h_up
 
     return ""
 
@@ -319,32 +343,58 @@ def predict_clearance_risk_ml(
 # ============================================================
 # Two-Pass Spatial OCR & Multi-Product Reconstruction
 # ============================================================
-def run_spatial_ocr(img_bgr: np.ndarray) -> Tuple[List[str], List[Dict[str, Any]], List[float]]:
+def normalize_ocr_spacing(text: str) -> str:
+    """Restores missing spaces in crammed OCR strings without altering structured codes, abbreviations (GmbH), or decimals."""
+    s = (text or "").strip()
+    if not s:
+        return ""
+    s = re.sub(r"([,;:])([A-Za-z])", r"\1 \2", s)
+    s = re.sub(r"([A-Za-z])&([A-Za-z])", r"\1 & \2", s)
+    s = re.sub(r"([a-z]{2,})([A-Z][a-z]+)", r"\1 \2", s)
+    s = re.sub(r"([a-z]{2,})([A-Z]{1,2}\d)", r"\1 \2", s)
+    s = re.sub(r"([A-Z]{2,})and([A-Z]{2,}|\b)", r"\1 and \2", s)
+    s = re.sub(r"([A-Z]{2,})(No\b)", r"\1 \2", s)
+    s = re.sub(r"\b(Rupees)(in)(Word)", r"\1 \2 \3", s, flags=re.IGNORECASE)
+    s = re.sub(r"\.(?=[A-Za-z]{2,})", ". ", s)
+    return re.sub(r"\s{2,}", " ", s).strip()
+
+
+def run_spatial_ocr_detailed(
+    img_bgr: np.ndarray,
+) -> Tuple[List[str], List[Dict[str, Any]], List[float], List[List[Dict[str, Any]]]]:
     """
-    Runs Two-Pass RapidOCR (Clean Upscaled + Mildly Sharpened Upscaled),
-    deduplicates overlapping boxes, and reconstructs horizontal ROW lines
-    sorted top-to-bottom and left-to-right.
+    Fast Adaptive Multi-Pass RapidOCR (~1-3s):
+    Runs a balanced ~1100px target-dimension pass (mildly sharpened), and conditionally
+    runs a LAB-CLAHE contrast recovery pass ONLY when confidence/density is low.
     """
-    if ocr_engine is None:
-        return [], [], []
+    if ocr_engine is None or img_bgr is None:
+        return [], [], [], []
 
     h, w = img_bgr.shape[:2]
-    scale1 = 3 if max(h, w) < 900 else 1
-    scale2 = max(2, min(4, int(math.ceil(1300.0 / max(h, w))))) if max(h, w) < 1300 else 1
+    max_dim = max(h, w)
+    # Keep working resolution balanced around 1050-1300px max side so ONNX CPU stays ~1-2.5s per image
+    if max_dim < 950:
+        scale1 = min(1.65, max(1.1, 1050.0 / float(max_dim)))
+    elif max_dim > 1400:
+        scale1 = 1350.0 / float(max_dim)
+    else:
+        scale1 = 1.0
 
-    work_clean = cv2.resize(img_bgr, (w * scale1, h * scale1), interpolation=cv2.INTER_CUBIC) if scale1 > 1 else img_bgr
-    work_up2 = cv2.resize(img_bgr, (w * scale2, h * scale2), interpolation=cv2.INTER_CUBIC) if scale2 > 1 else img_bgr
-    blur = cv2.GaussianBlur(work_up2, (0, 0), 1.2)
-    work_sharp = cv2.addWeighted(work_up2, 1.35, blur, -0.35, 0)
+    w1 = max(1, int(round(w * scale1)))
+    h1 = max(1, int(round(h * scale1)))
+    work_base = cv2.resize(img_bgr, (w1, h1), interpolation=cv2.INTER_CUBIC if scale1 > 1.0 else cv2.INTER_AREA) if scale1 != 1.0 else img_bgr
+    blur = cv2.GaussianBlur(work_base, (0, 0), 1.0)
+    work_p1 = cv2.addWeighted(work_base, 1.28, blur, -0.28, 0)
 
-    res1, _ = ocr_engine(cv2.cvtColor(work_clean, cv2.COLOR_BGR2RGB))
-    res2, _ = ocr_engine(cv2.cvtColor(work_sharp, cv2.COLOR_BGR2RGB))
+    res1, _ = ocr_engine(cv2.cvtColor(work_p1, cv2.COLOR_BGR2RGB))
 
     merged: List[Dict[str, Any]] = []
 
     def add_detection(box_pts, txt: str, conf: float, s: float):
         clean_t = (txt or "").strip()
         if not clean_t:
+            return
+        if conf < 0.28 and len(clean_t) <= 2 and not re.search(r"[A-Za-z0-9]", clean_t):
             return
         xs = [float(p[0]) / s for p in box_pts]
         ys = [float(p[1]) / s for p in box_pts]
@@ -355,16 +405,28 @@ def run_spatial_ocr(img_bgr: np.ndarray) -> Tuple[List[str], List[Dict[str, Any]
         bw = x2 - x1
         bh = y2 - y1
 
-        # Deduplicate close or horizontally overlapping detections across passes (e.g. "Sealing washers" vs "Sealing" / "washers")
         for existing in merged:
             ex_x1 = existing["x"]
             ex_x2 = existing["x"] + existing["bw"]
+            ex_y1 = existing["y"]
+            ex_y2 = existing["y"] + existing["bh"]
             overlap_x = min(ex_x2, x2) - max(ex_x1, x1)
-            same_row = abs(existing["cy"] - cy) < max(6.0, min(bh, existing["bh"]) * 0.65)
-            close_center = abs(existing["cx"] - cx) < max(8.0, min(bw, existing["bw"]) * 0.55)
+            overlap_y = min(ex_y2, y2) - max(ex_y1, y1)
+            min_bh = max(1.0, min(bh, existing["bh"]))
+            max_bh = max(1.0, max(bh, existing["bh"]))
+            same_row = (
+                abs(existing["cy"] - cy) <= max(9.0, min_bh * 0.50)
+                and overlap_y > min_bh * 0.48
+            )
+            close_center = abs(existing["cx"] - cx) < max(10.0, min(bw, existing["bw"]) * 0.55)
             horiz_overlap = overlap_x > min(bw, existing["bw"]) * 0.45
             if same_row and (close_center or horiz_overlap):
-                if len(clean_t) > len(existing["text"]) + 1 or (len(clean_t) == len(existing["text"]) and conf > existing["conf"]):
+                should_replace = (
+                    (len(clean_t) > len(existing["text"]) + 2 and conf >= 0.45)
+                    or (len(clean_t) == len(existing["text"]) and conf > existing["conf"])
+                    or (conf > existing["conf"] + 0.08 and len(clean_t) >= max(2, len(existing["text"]) - 2))
+                )
+                if should_replace:
                     existing["text"] = clean_t
                     existing["conf"] = conf
                     existing["cx"] = cx
@@ -378,8 +440,8 @@ def run_spatial_ocr(img_bgr: np.ndarray) -> Tuple[List[str], List[Dict[str, Any]
         merged.append({
             "cx": cx,
             "cy": cy,
-            "x": min(xs),
-            "y": min(ys),
+            "x": x1,
+            "y": y1,
             "bw": bw,
             "bh": bh,
             "text": clean_t,
@@ -388,20 +450,40 @@ def run_spatial_ocr(img_bgr: np.ndarray) -> Tuple[List[str], List[Dict[str, Any]
 
     for box_pts, txt, conf in (res1 or []):
         add_detection(box_pts, txt, float(conf), float(scale1))
-    for box_pts, txt, conf in (res2 or []):
-        add_detection(box_pts, txt, float(conf), float(scale2))
+
+    # Conditional Pass 2: LAB-CLAHE contrast recovery on low-contrast, dim, or handwritten/low-confidence photos
+    avg_pass_conf = (sum(d["conf"] for d in merged) / len(merged)) if merged else 0.0
+    gray_img = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2GRAY)
+    gray_mean = float(np.mean(gray_img))
+    gray_std = float(np.std(gray_img))
+    if len(merged) < 18 or avg_pass_conf < 0.87 or gray_mean < 208.0 or gray_std < 52.0:
+        try:
+            scale2 = max(scale1, min(1.40, 1380.0 / float(max_dim))) if max_dim < 1380 else scale1
+            if abs(scale2 - scale1) > 0.05:
+                work_p2 = cv2.resize(img_bgr, (int(round(w * scale2)), int(round(h * scale2))), interpolation=cv2.INTER_CUBIC)
+            else:
+                work_p2 = work_base
+            lab = cv2.cvtColor(work_p2, cv2.COLOR_BGR2LAB)
+            l_ch, a_ch, b_ch = cv2.split(lab)
+            clahe = cv2.createCLAHE(clipLimit=2.2, tileGridSize=(8, 8))
+            l_eq = clahe.apply(l_ch)
+            work_clahe = cv2.cvtColor(cv2.merge((l_eq, a_ch, b_ch)), cv2.COLOR_LAB2BGR)
+            res2, _ = ocr_engine(cv2.cvtColor(work_clahe, cv2.COLOR_BGR2RGB))
+            for box_pts, txt, conf in (res2 or []):
+                add_detection(box_pts, txt, float(conf), float(scale2))
+        except Exception:
+            pass
 
     if not merged:
-        return [], [], []
+        return [], [], [], []
 
-    # Sort top-to-bottom and cluster into horizontal lines (normalized coords)
     merged.sort(key=lambda d: d["cy"])
     rows: List[List[Dict[str, Any]]] = []
     for item in merged:
         if rows:
             ref_y = sum(r["cy"] for r in rows[-1]) / len(rows[-1])
             ref_h = max(r["bh"] for r in rows[-1])
-            if abs(item["cy"] - ref_y) <= max(4.0, ref_h * 0.42):
+            if abs(item["cy"] - ref_y) <= max(4.0, ref_h * 0.45):
                 rows[-1].append(item)
                 continue
         rows.append([item])
@@ -416,7 +498,7 @@ def run_spatial_ocr(img_bgr: np.ndarray) -> Tuple[List[str], List[Dict[str, Any]
         spatial_lines.append(line_str)
         for t_idx, d in enumerate(row):
             confs.append(d["conf"])
-            if len(boxes_out) < 35:
+            if len(boxes_out) < 60:
                 boxes_out.append({
                     "boxId": f"ocr-box-{r_idx}-{t_idx}",
                     "fieldName": "ocr_token",
@@ -430,7 +512,50 @@ def run_spatial_ocr(img_bgr: np.ndarray) -> Tuple[List[str], List[Dict[str, Any]
                     "severity": "passed",
                 })
 
-    return spatial_lines, boxes_out, confs
+    return spatial_lines, boxes_out, confs, rows
+
+
+def run_spatial_ocr(img_bgr: np.ndarray) -> Tuple[List[str], List[Dict[str, Any]], List[float]]:
+    s_lines, boxes_out, confs, _ = run_spatial_ocr_detailed(img_bgr)
+    return s_lines, boxes_out, confs
+
+
+_NON_PRODUCT_RE = re.compile(
+    r"(?:"
+    r"\b(?:sub\s*-?\s*total|subtotal|grand\s*-?\s*total|net\s*-?\s*total|net\s*(?:amount|payable)|"
+    r"amount\s*payable|amount\s*due|balance\s*due|round\s*off|rounding|"
+    r"(?:c|s|i|ut)?g[s5]t|v[a4]t|cess|tds|tcs|sales\s*tax|service\s*tax|"
+    r"discount|rebate|labour|labor|amount\s+in\s+words|thank\s+you|"
+    r"authorized\s+signatory|authori[sz]ed\s+signature|customer\s+signature|"
+    r"item\s+description|particulars|unit\s+price|s\.?\s*no\.?|sr\.?\s*no\.?|sl\.?\s*no\.?|"
+    r"bill\s*to|billed\s*to|ship\s*to|sold\s*to|deliver\s*to|invoice\s*no|invoice\s*date|gstin)\b"
+    r"|\(\s*%?\s*\d{1,2}\s*%?\s*\)"
+    r"|^total\s*(?:amount|value|inr|usd|eur|gbp)?$"
+    r"|\btotal\s*[:|]"
+    r"|\b(?:shipping|freight|delivery|courier|handling|packing|packaging|insurance)\s*(?:charges?|fee|cost)?$"
+    r"|\btax(?:\s*(?:amount|rate|charges?|@|\())"
+    r"|^tax$"
+    r")",
+    re.IGNORECASE,
+)
+
+
+def is_non_product_line(text: str) -> bool:
+    """Returns True when text represents taxes (GST/CGST/SGST/VAT), totals, fees, headers, or OCR tax noise like '(%81) 1S5'."""
+    s = (text or "").strip()
+    if not s:
+        return True
+    low = re.sub(r"\s+", " ", s.lower())
+    if _NON_PRODUCT_RE.search(low):
+        return True
+    alpha_chars = len(re.findall(r"[A-Za-z]", s))
+    if "%" in s and alpha_chars <= 5:
+        return True
+    if re.search(r"\(\s*%\s*\d+", s):
+        return True
+    if alpha_chars == 0:
+        return True
+    return False
 
 
 def normalize_label(key: str) -> str:
@@ -461,9 +586,32 @@ def parse_number(val: Any) -> Optional[float]:
     if isinstance(val, (int, float)):
         return float(val)
     s = str(val).strip()
-    # Strip RapidOCR ₹->天 artifact before parsing number
+    if not s:
+        return None
+    # If multiple whitespace-separated numbers appear (e.g. merged HSN + Rate + Amount: '1982169351 6975400'), take the LAST column token
+    if re.search(r"\d\s+\d", s) and not re.match(r"^\d{1,3}(?:\s\d{3})+(?:\.\d+)?$", s):
+        toks = [t for t in s.split() if re.search(r"\d", t)]
+        if len(toks) > 1:
+            s = toks[-1]
+    # Strip RapidOCR ₹->天 artifact, Indian Rupee '/=00' / '-0' / '-00' / '=00' / '240-' suffixes, and OCR o/c in decimals
     s = s.replace("天", "")
+    s = re.sub(r"(?<=\d)\s*[/=_]+\s*0{0,2}\s*[-–—]?\s*$", "", s)
+    s = re.sub(r"(?<=\d)\s*[-–—]+\s*0{1,2}\s*$", "", s)
+    s = re.sub(r"[-–—]+\s*[a-zA-Z]?\s*$", "", s)
+    s = re.sub(r"(?<=\d)\.[cC0oO]{2}\.[0oO]{2}\b", "00.00", s)
+    s = re.sub(r"(?<=\d)[.,:][cC0oO][0oO]\b", ".00", s)
+    s = re.sub(r"(?<=\d):(?=\d{2}\b)", ".", s)
+    if re.match(r"^[\d.,\s]+[oO]{1,2}$", s):
+        s = re.sub(r"[oO]", "0", s)
+    elif re.match(r"^\d{2,}[cCoO]$", s):
+        s = s[:-1] + "0"
     cleaned = re.sub(r"[^\d.]", "", s.replace(",", ""))
+    if not cleaned:
+        return None
+    if cleaned.count(".") > 1:
+        parts = cleaned.split(".")
+        cleaned = "".join(parts[:-1]) + "." + parts[-1]
+    cleaned = cleaned.strip(".")
     if not cleaned:
         return None
     try:
@@ -474,130 +622,588 @@ def parse_number(val: Any) -> Optional[float]:
 
 def map_kv_into_core(k: str, v: str, core: Dict[str, Any]):
     h = k.lower().strip()
+    h_norm = re.sub(r"[\s_-]+", "", h)
     val = v.strip()
     if not val:
         return
 
-    # Repair common OCR corruptions in invoice key names
-    if any(t in h for t in ["invoice_no", "invoice_number", "invoiceno", "invoice_id", "doc_id", "irvoicen", "nvmicen", "invoicen"]) or h in {"invoice", "inv", "no", "bill no"}:
+    is_tax_id = any(t in h_norm for t in ["gstin", "gstno", "gstnumber", "gstid", "taxid", "vatid", "vatreg", "regno"]) or h_norm in {"pan", "tin", "cin"}
+    is_contact = any(t in h_norm for t in ["phone", "tel", "mobile", "mob", "fax", "email", "mail", "signature", "signatory"]) or h_norm == "ph"
+
+    # Repair common OCR corruptions in invoice key names (works for CamelCase, snake_case, and space-separated keys)
+    if any(t in h_norm for t in ["invoiceno", "invoicenumber", "invoiceid", "docid", "irvoicen", "nvmicen", "invoicen"]) or h_norm in {"invoice", "inv", "no", "billno"}:
         if not core["invoice_number"]:
             core["invoice_number"] = val
-    elif "invoice_date" in h or h == "date":
+    elif "invoicedate" in h_norm or h_norm == "date":
         if not core["invoice_date"]:
-            core["invoice_date"] = val
-    elif any(t in h for t in ["seller_address", "exporter_address", "shipper_address"]):
+            cleaned_dt = re.sub(r"(?<=\d)[lI|](?=\d)", "/", val).lstrip("_.- ")
+            cleaned_dt = re.sub(r"(?<=[/\-])[sS](?=[/\-])", "5", cleaned_dt)
+            has_digits = len(re.findall(r"\d", cleaned_dt)) >= 4
+            has_month = bool(re.search(r"\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\b", cleaned_dt, re.IGNORECASE))
+            if has_digits or has_month:
+                core["invoice_date"] = cleaned_dt
+    elif any(t in h_norm for t in ["selleraddress", "exporteraddress", "shipperaddress", "vendoraddress"]):
         if not core["seller_address"]:
             core["seller_address"] = val
-    elif any(t in h for t in ["buyer_address", "consignee_address", "importer_address", "customer_address"]):
+    elif any(t in h_norm for t in ["buyeraddress", "consigneeaddress", "importeraddress", "customeraddress"]):
         if not core["buyer_address"]:
             core["buyer_address"] = val
-    elif any(t in h for t in ["seller", "exporter", "shipper", "vendor"]):
+    elif not is_tax_id and not is_contact and any(t in h_norm for t in ["seller", "exporter", "shipper", "vendor"]):
         if not core["seller_name"]:
             core["seller_name"] = val
-    elif any(t in h for t in ["buyer", "consignee", "importer", "name_customer", "customer_name", "customer"]):
+    elif not is_tax_id and not is_contact and any(t in h_norm for t in ["buyer", "consignee", "importer", "namecustomer", "customername", "customer", "billto", "shipto", "soldto"]):
         if not core["buyer_name"]:
             core["buyer_name"] = val
-    elif any(t in h for t in ["description", "item", "product", "goods", "merchandise", "commodity", "job_ref", "job ref"]):
+    elif any(t in h_norm for t in ["origincountry", "countryoforigin", "sourcecountry", "origin"]):
+        if not core["origin_country"]:
+            core["origin_country"] = val
+    elif any(t in h_norm for t in ["destinationcountry", "countryofdestination", "destcountry", "destination"]):
+        if not core["destination_country"]:
+            core["destination_country"] = val
+    elif any(t in h_norm for t in ["portofloading", "loadingport", "sourceport"]):
+        if not core["origin_country"]:
+            core["origin_country"] = val
+    elif any(t in h_norm for t in ["portofdischarge", "dischargeport", "destport"]):
+        if not core["destination_country"]:
+            core["destination_country"] = val
+    elif any(t in h_norm for t in ["description", "item", "product", "goods", "merchandise", "commodity", "jobref"]):
         if not core["description"]:
             core["description"] = val
-    elif any(t in h for t in ["hs_code", "hscode", "harmonized", "tariff"]) or h == "hs":
+    elif any(t in h_norm for t in ["hscode", "harmonized", "tariff"]) or h_norm == "hs":
         if not core["hs_code"]:
             core["hs_code"] = val
-    elif "currency" in h or h == "curr":
+    elif "currency" in h_norm or h_norm == "curr":
         if not core["currency"]:
             core["currency"] = val.upper()[:6]
-    elif any(t in h for t in ["total_amount", "declared_value", "total_open_amount", "grand_total", "total"]) and "sub" not in h:
-        num = parse_number(val)
-        if num is not None and num > 0:
-            core["total_amount"] = num
-    elif "subtotal" in h or "sub total" in h or "sub_total" in h:
+    elif "subtotal" in h_norm:
         num = parse_number(val)
         if num is not None and num > 0:
             core["subtotal"] = num
-    elif any(t in h for t in ["gross_weight", "weight", "gross", "mass"]):
+    elif not is_tax_id and any(t in h_norm for t in ["cgst", "sgst", "igst", "utgst", "gst", "vat", "taxamount", "tax"]):
+        num = parse_number(val)
+        if num is not None and num > 0:
+            core["tax_amount"] = round(core.get("tax_amount", 0.0) + num, 2) if any(p in h_norm for p in ["cgst", "sgst"]) else num
+    elif any(t in h_norm for t in ["totalamount", "declaredvalue", "declaredtotalvalue", "totalopenamount", "grandtotal", "netpayable", "amountpayable"]) or h_norm in {"total", "amount"}:
+        num = parse_number(val)
+        if num is not None and num > 0:
+            core["total_amount"] = num
+    elif any(t in h_norm for t in ["grossweight", "weight", "gross", "mass"]) and "net" not in h_norm:
         num = parse_number(val)
         if num is not None and num > 0:
             core["gross_weight"] = num
-    elif any(t in h for t in ["quantity", "qty", "units", "total_quantity"]):
+    elif any(t in h_norm for t in ["quantity", "qty", "units", "totalquantity"]):
         num = parse_number(val)
         if num is not None and num > 0:
             core["quantity"] = int(round(num))
 
 
 def extract_products_deterministic(spatial_lines: List[str], detected_currency: str) -> List[Dict[str, Any]]:
-    """Fallback & cross-check deterministic extractor for multi-row tabular products."""
+    """Parses tabular item lines from OCR/text/XLSX/DOCX rows, skipping all GST/tax/subtotal/total/fee rows."""
     products: List[Dict[str, Any]] = []
-    skip_words = {
-        "sub total", "subtotal", "gst", "tax", "vat", "total", "amount in words",
-        "thank you", "s.no", "item", "qty", "rate", "amount", "labour", "labor",
-        "work carried out", "customer signature", "parts", "address", "date", "job ref"
-    }
-
     in_table = False
+    table_ended = False
+
+    _header_markers = [
+        "item description", "particulars", "articles", "description of goods",
+        "s.no", "sr.no", "sr. no", "sl.no", "unit price", "rate (", "qty pcs"
+    ]
+    _stop_markers = [
+        "sub total", "subtotal", "sub-total", "grand total", "net payable", "amount payable",
+        "total amount due", "totalamount due", "total sales", "amount due", "less: vat", "less:vat",
+        "add: vat", "add:vat", "vatable", "vat-exempt", "zero rated",
+        "amount in words", "rupees in word", "rupeesinword", "rupees in words", "customer signature",
+        "authorized signatory", "authori", "receiver's signature", "received in good order",
+        "thank you", "cgst", "sgst", "igst", "gst (", "gst:", "vat (", "labour:", "labor:"
+    ]
+    _unit_cell_re = re.compile(
+        r"^(?:pc\.?|pcs\.?|gal\.?|gals\.?|liter|liters|ltr|ltrs|kilo|kdo|kg|kgs|g|gm|gms|ml|"
+        r"box|boxes|pkt|pkts|yd|yds|mtr|mtrs|nos|no|unit|units|set|sets|price|qty|qry|rs\.?|p\.?)$",
+        re.IGNORECASE,
+    )
+    _qty_unit_re = re.compile(
+        r"^\s*\d+(?:\.\d+)?\s*(?:kg|kgs|g|gm|gms|l|ltr|ml|pcs\.?|pc\.?|nos|no|unit|units|box|boxes|pkts|pkt|set|sets|sel)\s*$",
+        re.IGNORECASE,
+    )
+    _pure_num_re = re.compile(
+        r"^\s*[₹$€£₱天]?\s*(?:[\d,]+(?:[.:][\dcCoO]{1,2})*|[\d.,]+[oO]{1,2}|\d{2,}[cC])\s*[-–—]{0,2}\s*[mM]?(?:\s*/\s*\w+)?\s*$"
+    )
+    decimal_row_count = 0
+
     for line in spatial_lines:
-        low = line.lower()
-        if any(hdr in low for hdr in ["item |", "parts:", "s.no |", "description |"]):
+        if table_ended:
+            break
+        plain = normalize_ocr_spacing(re.sub(r"\s*\|\s*", " ", line).strip())
+        low = plain.lower()
+        if not plain:
+            continue
+
+        if any(hdr in low for hdr in _header_markers) or ("item" in low and ("qty" in low or "amount" in low or "price" in low)):
             in_table = True
             continue
-        if any(stop in low for stop in ["sub total", "subtotal", "total:", "total |", "labour:", "customer signature", "amount in words"]):
-            in_table = False
+
+        if re.search(r"rupees\s*in\s*words?|amount\s*in\s*words?|in\s*words\s*:", low) or any(re.search(rf"\b{re.escape(st)}\b" if st.isalpha() else re.escape(st), low) for st in _stop_markers):
+            if products or any(st in low for st in ["sub total", "subtotal", "sub-total", "total amount due", "amount in words", "rupees in word", "rupeesinword", "authorized signatory", "customer signature", "thank you"]) or re.search(r"rupees\s*in\s*word", low):
+                table_ended = True
+                break
             continue
+        # Only end table on explicit Total/Tax/Discount/Fee summary rows (NEVER on lone wrapped numbers like '230')
+        if len(products) > 0 and re.match(r"^(?:total|grand\s*total|sub\s*total|tax|gst|vat|discount|shipping|freight|delivery)\b", low):
+            table_ended = True
+            break
 
         if "|" in line:
             parts = [p.strip() for p in line.split("|") if p.strip()]
-            # Line item rows usually end with a decimal price/amount like 120.00 or 60.00 or 2.50
-            if len(parts) >= 2 and re.search(r"\d+\.\d{2}\b", parts[-1]):
-                amt = parse_number(parts[-1])
-                name = parts[0]
-                if re.match(r"^\d+$", name) and len(parts) >= 3:
-                    name = parts[1]
-                    rest = parts[2:-1]
-                else:
-                    rest = parts[1:-1]
+        elif re.search(r"\t|\s{2,}", line):
+            parts = [p.strip() for p in re.split(r"\t|\s{2,}", line) if p.strip()]
+        else:
+            continue
 
-                if not name or any(sw in name.lower() for sw in skip_words):
-                    continue
-                # Skip OCR junk like '0023' alone
-                if re.match(r"^[\d\s:]+$", name):
-                    continue
+        if len(parts) < 2:
+            continue
 
-                qty_str = ""
-                rate_str = ""
-                extra_name_parts: List[str] = []
-                for cell in rest:
-                    cell_low = cell.lower()
-                    if cell_low in name.lower():
-                        continue
-                    if "/kg" in cell_low or "/unit" in cell_low or re.match(r"^\d+(\.\d{2})?$", cell):
-                        if not rate_str:
-                            rate_str = cell
-                        elif not qty_str:
-                            qty_str = cell
-                    elif re.search(r"\d", cell) and any(u in cell_low for u in ["kg", "g", "l", "ml", "pcs", "unit", "box"]):
-                        qty_str = cell
-                    elif not re.search(r"\d", cell):
-                        extra_name_parts.append(cell)
+        last_cell = parts[-1]
+        has_dec_amt = bool(re.search(r"\d[.:]\d{2}\b", last_cell))
+        amt = parse_number(last_cell)
+        if amt is None or amt <= 0:
+            continue
+        if not has_dec_amt and not (in_table and (len(parts) >= 3 or (len(parts) == 2 and amt >= 10.0))):
+            continue
+        if not in_table and any(meta in low for meta in ["invoice no", "gstin", "panno", "pan no", "ph:", "phone", "date", "bill to", "ship to", "bill no", "total value", "specialist in"]):
+            continue
 
-                if extra_name_parts:
-                    name = f"{name} {' '.join(extra_name_parts)}".strip()
-                # Collapse accidental duplicate trailing token
-                toks = name.split()
-                if len(toks) >= 2 and toks[-1].lower() == toks[0].lower():
-                    name = " ".join(toks[:-1])
+        in_table = True
 
-                if amt is not None and amt > 0:
-                    qty_num = parse_number(qty_str) or 1
-                    products.append({
-                        "productIndex": len(products) + 1,
-                        "description": name,
-                        "quantity": qty_num,
-                        "quantityText": qty_str or str(int(qty_num)),
-                        "rate": rate_str,
-                        "unitPrice": round(amt / qty_num, 2) if qty_num > 0 else amt,
-                        "totalPrice": round(amt, 2),
-                        "currency": detected_currency,
-                    })
+        start_idx = 0
+        if len(parts) >= 3 and re.match(r"^(?:#?\d{1,3}[.)]?|<s|qry|qty)$", parts[0], re.IGNORECASE):
+            start_idx = 1
+
+        name_parts: List[str] = []
+        unit_parts: List[str] = []
+        num_cells: List[Tuple[str, float, bool]] = []
+        qty_str = ""
+        rate_str = ""
+
+        for cell in parts[start_idx:-1]:
+            if re.match(r"^0\d{2,}$", cell.strip()):
+                # Ignore zero-padded crossed-out / reference fragments like '0023' or '0027'
+                continue
+            if _qty_unit_re.match(cell):
+                qty_str = cell
+            elif _unit_cell_re.match(cell):
+                if cell.lower().rstrip(".") not in {"price", "rs", "p", "qty", "qry"}:
+                    unit_parts.append(cell)
+            elif _pure_num_re.match(cell):
+                val = parse_number(cell)
+                if val is not None and val > 0:
+                    num_cells.append((cell, val, "." in cell or "/" in cell or ":" in cell))
+            else:
+                name_parts.append(cell)
+
+        name = normalize_ocr_spacing(" ".join(name_parts)).strip()
+        name = re.sub(r"^(?:#?\d{1,2}[.)]|<s)\s*(?=[A-Za-z])", "", name, flags=re.IGNORECASE).strip()
+        # Strip leaked trailing Price/Rate header word or trailing dash-rate stuck inside OCR name box
+        name = re.sub(r"\s+(?:Price|Rate|Rs\.?)\s*$", "", name, flags=re.IGNORECASE).strip()
+        m_trail_rate = re.match(r"^(.+?)\s+(\d{2,5})\s*[-–—]$", name)
+        if m_trail_rate:
+            tr_val = parse_number(m_trail_rate.group(2))
+            if tr_val and amt > 0 and (abs(tr_val - amt) < 2.0 or abs(round(amt / tr_val) * tr_val - amt) < 2.0):
+                name = m_trail_rate.group(1).strip()
+                if not rate_str:
+                    rate_str = m_trail_rate.group(2)
+
+        if not name or is_non_product_line(name) or is_non_product_line(plain):
+            continue
+        if re.match(r"^[\d\s.:,/-]+$", name):
+            continue
+
+        toks = name.split()
+        if len(toks) >= 2 and toks[-1].lower() == toks[0].lower():
+            name = " ".join(toks[:-1])
+
+        qty_num = parse_number(qty_str) if qty_str else None
+        if len(num_cells) >= 2:
+            c0_raw, c0_val, c0_dec = num_cells[0]
+            c1_raw, c1_val, c1_dec = num_cells[1]
+            if abs(c0_val - c1_val) < 0.01 and abs(c0_val * c1_val - amt) > max(1.0, amt * 0.05):
+                # Duplicate Rate box across OCR passes: treat as single Rate, not Qty = Rate!
+                num_cells = [num_cells[1]]
+            elif not c0_dec and c1_dec:
+                qty_str = qty_str or c0_raw
+                qty_num = qty_num or c0_val
+                rate_str = c1_raw
+            elif c0_dec and not c1_dec and abs(c0_val * c1_val - amt) <= max(1.0, amt * 0.03):
+                rate_str = c0_raw
+                qty_str = qty_str or c1_raw
+                qty_num = qty_num or c1_val
+            else:
+                qty_str = qty_str or c0_raw
+                qty_num = qty_num or c0_val
+                rate_str = c1_raw
+        if len(num_cells) == 1:
+            c0_raw, c0_val, c0_dec = num_cells[0]
+            # Repair dropped decimal in amt when c0 is the Rate (e.g. Rate 485 | Amt 48500 -> 485.00; Rate 836 | Amt 8367 -> 836.0)
+            if amt >= 1000 and str(int(round(amt))).endswith("00") and c0_val > 0 and abs((amt / 100.0) - c0_val) <= max(1.0, c0_val * 0.05):
+                amt = round(amt / 100.0, 2)
+                rate_str = c0_raw
+                qty_num = qty_num or 1.0
+            elif c0_val >= 50 and amt > c0_val * 5 and int(round(amt)) // 10 == int(round(c0_val)):
+                amt = float(c0_val)
+                rate_str = c0_raw
+                qty_num = qty_num or 1.0
+            else:
+                # Check if c0 behaves as Unit Price / Rate (amt / c0 is clean integer 1..100, e.g. 900/450=2, 3000/600=5, 240/240=1)
+                ratio = (amt / c0_val) if c0_val > 0 else 0.0
+                if 1.0 <= ratio <= 100.0 and abs(ratio - round(ratio)) < 0.04 and (c0_dec or "/" in c0_raw or c0_val >= 25 or ratio == 1.0):
+                    rate_str = c0_raw
+                    if not qty_num:
+                        qty_num = round(ratio)
+                        qty_str = str(int(qty_num))
+                elif 1 <= c0_val <= 10000 and amt >= c0_val:
+                    qty_str = qty_str or c0_raw
+                    qty_num = qty_num or c0_val
+
+        # Only fix dropped decimal on rightmost amount if earlier rows in the SAME table genuinely used decimals
+        if has_dec_amt:
+            decimal_row_count += 1
+        elif decimal_row_count >= 2 and amt >= 2000 and str(int(round(amt))).endswith("00") and "-" not in last_cell and not rate_str:
+            amt = round(amt / 100.0, 2)
+        elif amt >= 100000 and re.search(r"[147][047]?0$", str(int(round(amt)))):
+            # Strip handwritten Indian '/=00' misread as trailing '400'/'140'/'100'/'700' (e.g. '6975400' -> '6975', '2180140' -> '2180')
+            amt = float(int(round(amt)) // 1000)
+
+        # Guard against unspaced >=9-digit HSN+Rate+Amount glues (e.g. '19821693569337' -> ~6935)
+        if amt >= 100_000_000:
+            s_big = str(int(round(amt)))
+            amt = float(int(s_big[-5:-1])) if len(s_big) >= 6 and s_big.endswith(("7", "4", "1", "0")) else float(int(s_big[-4:]))
+
+        final_qty = qty_num if (qty_num is not None and qty_num > 0) else 1.0
+        qty_disp = qty_str or (str(int(final_qty)) if float(final_qty).is_integer() else str(final_qty))
+        if unit_parts and qty_disp.isdigit():
+            qty_disp = f"{qty_disp} {unit_parts[0]}"
+        rate_num = parse_number(rate_str) if rate_str else None
+        unit_price = round(rate_num if (rate_num and rate_num > 0) else (amt / final_qty if final_qty > 0 else amt), 2)
+
+        products.append({
+            "productIndex": len(products) + 1,
+            "description": name,
+            "quantity": final_qty,
+            "quantityText": qty_disp,
+            "rate": rate_str,
+            "unitPrice": unit_price,
+            "totalPrice": round(amt, 2),
+            "currency": detected_currency,
+        })
     return products
+
+
+def _clean_party_meta_text(line: str, all_fields: Optional[Dict[str, str]] = None, role_prefix: str = "seller") -> str:
+    """Strips Ph/Phone/Tel/Email/GSTIN/PAN fragments out of letterhead/party strings while saving them to all_fields."""
+    s = normalize_ocr_spacing(line)
+    if not s:
+        return ""
+    for rx, fk in [
+        (r"\b(?:ph|phone|tel|mob|mobile)\s*[:.\-]?\s*(\+?[\d\s\-()]{7,18})", f"{role_prefix}_phone"),
+        (r"\b(?:gstin|gst\s*no|vat\s*reg\s*no\.?|vat\s*no)\s*[:.\-]?\s*([A-Z0-9\s]{6,20})", f"{role_prefix}_gstin"),
+        (r"\b(?:pan\s*no\.?|pan)\s*[:.\-]?\s*([A-Z]{5}\d{4}[A-Z])", f"{role_prefix}_pan"),
+        (r"\b(?:e-?mail)\s*[:.\-]?\s*([A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,})", f"{role_prefix}_email"),
+    ]:
+        m = re.search(rx, s, re.IGNORECASE)
+        if m:
+            if all_fields is not None and m.group(1).strip():
+                all_fields.setdefault(fk, m.group(1).strip())
+            s = re.sub(rx, "", s, flags=re.IGNORECASE).strip(" |,-;:")
+    # Strip standalone 10-digit Indian mobile numbers (including comma pairs & icon prefix 'O9871872582, 9873018181') or UK landlines
+    s = re.sub(r"\b[OCoc]?[6-9]\d{9}(?:\s*,\s*[OCoc]?[6-9]\d{9})*\b|\b0\d{3,4}\s*\d{3}\s*\d{3,4}\b", "", s).strip(" |,-;:")
+    return re.sub(r"\s{2,}", " ", s).strip(" |,-;:")
+
+
+def extract_layout_parties_and_totals(
+    raw_lines: List[str],
+    spatial_rows: List[List[Dict[str, Any]]],
+    core: Dict[str, Any],
+    all_fields: Dict[str, str],
+) -> None:
+    """
+    Layout-aware deterministic extraction for top letterhead Seller, multi-line column-aligned
+    Buyer / Bill To / Sold To / M/s. blocks, and financial summary rows (Sub Total, GST/VAT/Tax, Total Amount Due).
+    """
+    if not raw_lines:
+        return
+
+    _doc_titles = {
+        "invoice", "lnvoice", "1nvoice", "tax invoice", "taxinvoice", "commercial invoice", "proforma invoice",
+        "sales invoice", "receipt", "bill", "job sheet", "jobsheet", "packing list", "quotation", "estimate", "cash memo",
+    }
+    _doc_title_re = re.compile(r"^(?:(?:tax\s*|sales\s*|commercial\s*|proforma\s*)?[il1]nv[o0][il1]ce|job\s*sheet)\b", re.IGNORECASE)
+    _party_stop_re = re.compile(
+        r"\b(?:s\.?\s*no\.?|sr\.?\s*no\.?|item\s*description|description|particulars|articles|qty|qry|quantity|unit(?:\s*price)?|amount|"
+        r"invoice\s*no|invoice\s*number|bill\s*no|invoice\s*date|date\s*:|checked\s*by|p\.?\s*o\.?\s*no|terms|work\s*carried|"
+        r"contact\s*:|postcode\s*:|tel\s*:|bank\s*details|sub\s*total|subtotal|amount\s*in\s*words|rupees\s*in\s*word|rupeesinword)\b",
+        re.IGNORECASE,
+    )
+    _form_noise_re = re.compile(
+        r"\b(?:business\s*style|osca/?pwd|oscapwd|sc/?pwd|checked\s*by|p\.?\s*o\.?\s*no|terms|tin\b)\b",
+        re.IGNORECASE,
+    )
+    _buyer_anchor_re = re.compile(
+        r"^(?:bill\s*to|billed\s*to|ship\s*to|sold\s*to\s*m?|deliver\s*to|consignee|buyer|customer(?:\s*name)?|importer|m/?s\.{0,2}|to(?=\s*[:\-]))\s*[:\-]?\s*(.*)$",
+        re.IGNORECASE,
+    )
+    _seller_anchor_re = re.compile(
+        r"^(?:seller|exporter|shipper|vendor|from|billed\s*by|issued\s*by)\s*[:\-]?\s*(.*)$",
+        re.IGNORECASE,
+    )
+
+    def _clean_form_tokens(txt: str) -> str:
+        t = re.sub(r"\b(?:business\s*style|osca/?pwd\s*(?:id\s*no\.?)?|sc/?pwd\s*sig\.?|checked\s*by|address|tin)\b", "", txt, flags=re.IGNORECASE)
+        return normalize_ocr_spacing(re.sub(r"\s*,\s*,+", ", ", t).strip(" |,-;:"))
+
+    if spatial_rows:
+        all_xs = [tok["x"] for r in spatial_rows for tok in r]
+        all_x2s = [tok["x"] + tok["bw"] for r in spatial_rows for tok in r]
+        page_left = min(all_xs) if all_xs else 0.0
+        page_right = max(all_x2s) if all_x2s else 1000.0
+        page_mid = page_left + (page_right - page_left) * 0.52
+
+        letterhead_lines: List[str] = []
+        specialty_lines: List[str] = []
+        for row in spatial_rows[:10]:
+            row_plain = normalize_ocr_spacing(" ".join(tok["text"] for tok in row).strip())
+            row_low = row_plain.lower()
+            if any(k in row_low for k in ["sales invoice", "bill to", "ship to", "sold to", "consignee", "buyer", "customer", "m/s", "invoice no", "bill no", "s.no", "sr. no", "particulars", "articles", "description", "address:", "work carried"]) or re.match(r"^to\s*:", row_low):
+                break
+            if re.match(r"^(?:specialist\s*in|furniture,?\s*pop)\b", row_low):
+                specialty_lines.append(row_plain)
+                continue
+            left_parts: List[str] = []
+            for tok in row:
+                tok_norm = normalize_ocr_spacing(tok["text"])
+                tok_low = tok_norm.lower()
+                if tok_low in _doc_titles or _doc_title_re.match(tok_low):
+                    continue
+                if re.match(r"^(?:date|checked\s*by)\b", tok_low):
+                    continue
+                cleaned = _clean_party_meta_text(tok_norm, all_fields, "seller")
+                # Skip top-right standalone invoice/phone numbers (e.g. '11473' or '9022418585') from letterhead address
+                if cleaned and not re.match(r"^(?:ph|phone|tel|gstin|pan|email|№|no\.?)\b", cleaned, re.IGNORECASE) and not re.match(r"^\d{4,10}$", cleaned):
+                    left_parts.append(cleaned)
+            joined = normalize_ocr_spacing(" ".join(left_parts).strip(" ,-"))
+            if joined and joined.lower() not in _doc_titles and not _doc_title_re.match(joined.lower()):
+                letterhead_lines.append(joined)
+
+        if specialty_lines:
+            all_fields.setdefault("business_specialty", " ".join(specialty_lines))
+
+        if letterhead_lines:
+            # Drop leading 1-3 letter logo monograms (e.g. 'BA', 'SS') when a full company name follows
+            if len(letterhead_lines) >= 2 and len(letterhead_lines[0].strip()) <= 3 and letterhead_lines[0].strip().isalpha():
+                letterhead_lines = letterhead_lines[1:]
+            # Prefer full company line over short person nickname when both appear at top (e.g. 'Samsuddin' then 'SAMSUDDIN SIDDIQUI')
+            if len(letterhead_lines) >= 2 and len(letterhead_lines[0].split()) == 1 and letterhead_lines[0].lower() in letterhead_lines[1].lower():
+                letterhead_lines = letterhead_lines[1:]
+            if not core["seller_name"]:
+                s_name = re.sub(r"^\s*[A-Z]{2,3}\s+(?=[A-Z]{4,})", "", letterhead_lines[0]).strip()
+                core["seller_name"] = s_name
+            if not core["seller_address"] and len(letterhead_lines) > 1:
+                addr_cands = [ln for ln in letterhead_lines[1:4] if ln.lower() not in {"inew", "new"}]
+                if addr_cands:
+                    core["seller_address"] = ", ".join(addr_cands).strip(" ,")
+
+        def extract_spatial_block(anchor_rx: re.Pattern, target_name_k: str, target_addr_k: str):
+            role = "buyer" if "buyer" in target_name_k else "seller"
+            for r_idx, row in enumerate(spatial_rows):
+                for tok_idx, tok in enumerate(row):
+                    m = anchor_rx.match(tok["text"].strip())
+                    if not m:
+                        continue
+                    anchor_x = tok["x"]
+                    on_left_col = tok["cx"] < page_mid
+                    collected: List[str] = []
+                    inline_rest = m.group(1).strip()
+                    # Handle M/s. | Bvc Logistics Pvt Ltd in adjacent pipe token on the SAME row!
+                    if not inline_rest and tok_idx + 1 < len(row):
+                        nxt_tok = row[tok_idx + 1]
+                        if (not on_left_col or nxt_tok["cx"] < page_mid * 1.15) and not _party_stop_re.search(nxt_tok["text"]):
+                            inline_rest = nxt_tok["text"].strip()
+
+                    if inline_rest and not re.match(r"^(?:invoice|bill\s*no|date|checked\s*by)\b", inline_rest, re.IGNORECASE):
+                        cleaned_inline = _clean_form_tokens(_clean_party_meta_text(inline_rest, all_fields, role))
+                        if cleaned_inline and len(cleaned_inline) > 1:
+                            collected.append(cleaned_inline)
+
+                    for sub_row in spatial_rows[r_idx + 1 : r_idx + 7]:
+                        sub_col_toks: List[str] = []
+                        stop_block = False
+                        for st in sub_row:
+                            same_side = (st["x"] < page_mid * 0.95) if on_left_col else (st["cx"] >= page_mid * 0.85)
+                            if not same_side:
+                                continue
+                            st_txt = st["text"].strip()
+                            if _party_stop_re.search(st_txt) or _buyer_anchor_re.match(st_txt) or _seller_anchor_re.match(st_txt):
+                                stop_block = True
+                                break
+                            if re.match(r"^[A-Za-z\s]{2,20}\s*[:=]\s*.+$", st_txt) and not re.match(r"^(?:addr|address|ph|phone|gstin|date)\b", st_txt, re.IGNORECASE):
+                                stop_block = True
+                                break
+                            sub_col_toks.append(st_txt)
+                        if stop_block and not sub_col_toks:
+                            break
+                        row_txt = _clean_form_tokens(_clean_party_meta_text(" ".join(sub_col_toks), all_fields, role))
+                        if row_txt and not _form_noise_re.fullmatch(row_txt) and len(row_txt) > 1:
+                            collected.append(row_txt)
+                        if stop_block:
+                            break
+
+                    if collected:
+                        if not core[target_name_k]:
+                            core[target_name_k] = collected[0]
+                        if not core[target_addr_k] and len(collected) > 1:
+                            core[target_addr_k] = ", ".join(collected[1:5]).strip(" ,")
+                    return
+
+        extract_spatial_block(_buyer_anchor_re, "buyer_name", "buyer_address")
+        if not core["seller_name"]:
+            extract_spatial_block(_seller_anchor_re, "seller_name", "seller_address")
+
+    else:
+        for idx, ln in enumerate(raw_lines):
+            seg0 = ln.split("|")[0].strip()
+            m_b = _buyer_anchor_re.match(seg0)
+            if m_b and (not core["buyer_name"] or not core["buyer_address"]):
+                collected: List[str] = []
+                if m_b.group(1).strip():
+                    c0 = _clean_form_tokens(_clean_party_meta_text(m_b.group(1).strip(), all_fields, "buyer"))
+                    if c0 and len(c0) > 1:
+                        collected.append(c0)
+                for nxt in raw_lines[idx + 1 : idx + 5]:
+                    nxt0 = nxt.split("|")[0].strip()
+                    if not nxt0 or _party_stop_re.search(nxt0):
+                        break
+                    if re.match(r"^[A-Za-z][A-Za-z0-9\s]{1,22}\s*[:=]", nxt0):
+                        break
+                    c_nxt = _clean_form_tokens(_clean_party_meta_text(nxt0, all_fields, "buyer"))
+                    if c_nxt and len(c_nxt) > 1:
+                        collected.append(c_nxt)
+                if collected:
+                    if not core["buyer_name"]:
+                        core["buyer_name"] = collected[0]
+                    if not core["buyer_address"] and len(collected) > 1:
+                        core["buyer_address"] = ", ".join(collected[1:4]).strip(" ,")
+                break
+
+        if not core["seller_name"]:
+            top_lines: List[str] = []
+            for ln in raw_lines[:6]:
+                seg0 = ln.split("|")[0].strip()
+                low0 = seg0.lower()
+                if low0 in _doc_titles or _party_stop_re.search(low0) or _buyer_anchor_re.match(seg0):
+                    break
+                if re.match(r"^[A-Za-z][A-Za-z0-9\s._-]{1,25}\s*[:=]", seg0):
+                    break
+                c_top = _clean_party_meta_text(seg0, all_fields, "seller")
+                if c_top and c_top.lower() not in _doc_titles:
+                    top_lines.append(c_top)
+            if top_lines:
+                core["seller_name"] = top_lines[0]
+                if not core["seller_address"] and len(top_lines) > 1:
+                    core["seller_address"] = ", ".join(top_lines[1:4]).strip(" ,")
+
+    # Invoice number fallback from top header rows (e.g. 'Bill No. | 287', 'Invoice No. | 004', 'LITE | 11473')
+    if not core["invoice_number"]:
+        for r_i, ln in enumerate(raw_lines[:10]):
+            if re.search(r"\bdate\b", ln, re.IGNORECASE) and not re.search(r"\b(?:bill|invoice)\s*no\b", ln, re.IGNORECASE):
+                continue
+            m_bn = re.search(r"\b(?:bill|invoice)\s*no\.?\s*[:|\-\s]*([A-Z0-9-]{2,14})\b", ln, re.IGNORECASE)
+            if m_bn:
+                cand = m_bn.group(1).strip()
+                if not re.search(r"\d{9,11}", cand):
+                    core["invoice_number"] = cand
+                    break
+            elif re.search(r"\b(?:bill|invoice)\s*no\.?\s*$", ln, re.IGNORECASE) and r_i + 1 < len(raw_lines):
+                m_nxt = re.search(r"(?:\|\s*|^)([A-Z0-9-]{2,10})\s*$", raw_lines[r_i + 1].strip())
+                if m_nxt and not re.search(r"\d{9,11}", m_nxt.group(1)):
+                    core["invoice_number"] = m_nxt.group(1).strip()
+                    break
+        if not core["invoice_number"]:
+            for ln in raw_lines[:5]:
+                m_top_num = re.search(r"\|\s*(\d{3,7})\s*$", ln)
+                if m_top_num:
+                    core["invoice_number"] = m_top_num.group(1)
+                    break
+
+    # Financial summary capture (Sub Total, GST/VAT/Tax, Grand Total / TOTAL AMOUNT DUE)
+    sub_idx = -1
+    tot_idx = -1
+    strong_total_found = False
+    for r_i, ln in enumerate(raw_lines):
+        plain = normalize_ocr_spacing(re.sub(r"\s*\|\s*", " ", ln).strip())
+        plain_sep = re.sub(r"([A-Za-z])(\d{3,})", r"\1 \2", plain)
+        low = plain_sep.lower()
+        nums = [parse_number(m.group(0)) for m in re.finditer(r"[₹$€£₱天]?\s*(?:[\d,]+[.:][\dcCoO]{1,2}|\d{3,7}(?:\s*[/=_]*[-–—]*\s*0{0,2})?)\b", plain_sep)]
+        nums = [n for n in nums if n is not None and n > 0]
+        if not nums:
+            continue
+        last_num = nums[-1]
+
+        if re.search(r"\b(?:quantity|qty|units|gross\s*weight|net\s*weight|weight)\b", low):
+            continue
+        if re.search(r"\b(?:sub\s*-?\s*total|subtotal|amount\s*due|total\s*before\s*(?:gst|tax))\b", low) and "total amount" not in low:
+            sub_idx = r_i
+            if last_num >= 10000 and str(int(round(last_num))).endswith("7") and re.search(r"before\s*(?:gst|tax)", low):
+                last_num = float(int(round(last_num)) // 10)
+            core["subtotal"] = last_num
+            all_fields["subtotal"] = str(last_num)
+        elif re.search(r"\b(?:total\s*amount(?:\s*after\s*tax|\s*due)?|totalamount\s*due|declared\s*(?:total\s*)?value|grand\s*total|net\s*payable)\b", low):
+            tot_idx = r_i
+            if core["subtotal"] > 50000 and core.get("tax_amount", 0.0) > 0 and core["tax_amount"] < core["subtotal"] / 50.0:
+                core["subtotal"] = round(core["subtotal"] / 100.0, 2)
+                all_fields["subtotal"] = str(core["subtotal"])
+            if core["subtotal"] > 0 and core.get("tax_amount", 0.0) > 0 and abs((core["subtotal"] + core["tax_amount"]) - (last_num / 100.0)) < 5.0:
+                last_num = round(core["subtotal"] + core["tax_amount"], 2)
+            elif last_num >= 10000 and core["subtotal"] > 0 and abs((last_num / 100.0) - core["subtotal"]) < core["subtotal"] * 0.5:
+                last_num = round(last_num / 100.0, 2)
+            core["total_amount"] = last_num
+            strong_total_found = True
+        elif re.search(r"\btotal\b", low) and "sales" not in low and "in words" not in low and "inword" not in low:
+            tot_idx = r_i
+            if not strong_total_found:
+                core["total_amount"] = last_num
+        elif not re.search(r"\bgstin\b|\bdiscount\b|\bvat\s*reg\b|\breg\s*no\b|\baccount\s*no\b|\bsort\s*code\b|\bregistered\b", low) and (
+            re.search(r"\b(?:c|s|i|ut)?g[s5]t\b|\bv[a4]t(?:\s*\d{1,2}\s*%)?|\badd\s*:?\s*vat\b|\bsales\s*tax\b", low)
+            or re.search(r"\(\s*%?\d+%\s*\)|\(\s*%\d+\s*\)", plain)
+        ) and "inclusive" not in low and "vatable" not in low and "exempt" not in low and "zero" not in low:
+            pct_m = re.search(r"@?\s*(\d{1,2})\s*%", plain_sep)
+            if pct_m and core["subtotal"] > 0:
+                expected_tax = core["subtotal"] * (float(pct_m.group(1)) / 100.0)
+                if last_num > max(expected_tax * 8.0, core["subtotal"] * 0.5):
+                    if int(round(last_num)) // 100 > 0 and abs((int(round(last_num)) // 100) - expected_tax) <= max(50.0, expected_tax * 0.5):
+                        last_num = float(int(round(last_num)) // 100)
+                    elif int(round(last_num)) // 10 > 0 and abs((int(round(last_num)) // 10) - expected_tax) <= max(50.0, expected_tax * 0.5):
+                        last_num = float(int(round(last_num)) // 10)
+            elif last_num >= 1000 and core["subtotal"] > 0 and (last_num / 100.0) < core["subtotal"] * 0.45:
+                last_num = round(last_num / 100.0, 2)
+            cur_tax_lbl = "cgst" if "cgst" in low else ("sgst" if "sgst" in low else "tax")
+            prev_tax_lbl = all_fields.get("_last_tax_lbl", "")
+            if cur_tax_lbl in {"cgst", "sgst"} and prev_tax_lbl in {"cgst", "sgst"} and prev_tax_lbl != cur_tax_lbl:
+                core["tax_amount"] = round(core.get("tax_amount", 0.0) + last_num, 2)
+            else:
+                core["tax_amount"] = last_num
+            all_fields["_last_tax_lbl"] = cur_tax_lbl
+            all_fields["tax_gst"] = str(core["tax_amount"])
+            if core["subtotal"] > 50000 and last_num < core["subtotal"] / 50.0:
+                core["subtotal"] = round(core["subtotal"] / 100.0, 2)
+                all_fields["subtotal"] = str(core["subtotal"])
+                if core["total_amount"] > core["subtotal"] * 20:
+                    core["total_amount"] = round(core["subtotal"] + last_num, 2)
+
+    if core.get("tax_amount", 0.0) <= 0 and sub_idx >= 0 and tot_idx > sub_idx + 1 and core["subtotal"] > 0 and core["total_amount"] > core["subtotal"]:
+        for between_ln in raw_lines[sub_idx + 1 : tot_idx]:
+            nums = [parse_number(m.group(0)) for m in re.finditer(r"[\d,]+\.\d{2}\b", between_ln)]
+            nums = [n for n in nums if n is not None and n > 0]
+            if nums and abs((core["subtotal"] + nums[-1]) - core["total_amount"]) <= max(1.0, core["total_amount"] * 0.02):
+                core["tax_amount"] = nums[-1]
+                all_fields.setdefault("tax_gst", str(nums[-1]))
+                break
 
 
 async def qwen_extract_unstructured(spatial_text: str) -> Dict[str, Any]:
@@ -605,31 +1211,33 @@ async def qwen_extract_unstructured(spatial_text: str) -> Dict[str, Any]:
     if not spatial_text or len(spatial_text.strip()) < 8:
         return {}
 
-    snippet = spatial_text[:3200]
+    snippet = spatial_text[:3400]
     prompt = (
-        "You are an exact document parser. Read the OCR lines below (tokens on the same visual row are separated by ' | ') "
+        "You are an exact document parser. Read the OCR/document lines below (tokens on the same visual row are separated by ' | ') "
         "and return ONE strict JSON object containing ONLY facts literally written in the document.\n\n"
         "STRICT RULES:\n"
-        "1. NEVER invent, guess, or fill in defaults. If a field (like seller_name, buyer_name, origin_country, destination_country, hs_code, gross_weight_kg) is NOT explicitly written in the text, set it to null!\n"
+        "1. NEVER invent, guess, or fill in defaults. If a field (like seller_name, buyer_name, origin_country, destination_country, gross_weight_kg) is NOT explicitly written in the text, set it to null!\n"
         "2. Distinguish parties carefully:\n"
-        "   - Store/Company letterhead at the top + its address = seller_name, seller_address.\n"
-        "   - 'Customer Name', 'Buyer', 'Bill To', 'Consignee' + its address = buyer_name, buyer_address (NEVER put Customer into seller_name!).\n"
-        "3. Detect exact currency code from symbols/words: ₹/Rs/Rupees/INR -> 'INR', £/GBP/Manchester/UK -> 'GBP', €/EUR -> 'EUR', $/USD -> 'USD'. If no currency appears, set null.\n"
-        "4. Fix minor OCR typos in numbers/labels if obvious from context (e.g. '天326.00' + 'Rupees' -> total_amount 326.0, currency 'INR'; 'IriceNoFM-520' -> invoice_number 'FM-520').\n"
-        "5. Extract ALL purchased items / parts / products into 'products' array as objects: "
-        '[{"name": str, "quantity": str_or_null, "rate": str_or_null, "amount": number}].\n\n'
+        "   - Store/Company letterhead at the top + its address = seller_name, seller_address (exclude Phone/Ph/GSTIN labels from the name).\n"
+        "   - 'Bill To', 'Customer Name', 'Buyer', 'Ship To', 'Consignee' + lines directly under it in the same column = buyer_name, buyer_address (NEVER copy 'Invoice No' into buyer_name, and NEVER put Buyer into seller_name!).\n"
+        "3. Detect exact currency code from symbols/words: ₹/Rs/Rupees/INR -> 'INR', £/GBP/UK -> 'GBP', €/EUR -> 'EUR', $/USD -> 'USD'. If no currency appears, set null.\n"
+        "4. Fix minor OCR typos in numbers/labels if obvious from context (e.g. '天2,250.26' + 'Rupees' -> total_amount 2250.26, currency 'INR'; 'IriceNoFM-520' -> invoice_number 'FM-520').\n"
+        "5. Extract ONLY actual purchased goods/items/parts into 'products' array as objects: "
+        '[{"name": str, "quantity": str_or_null, "rate": str_or_null, "amount": number}].\n'
+        "   - Strip leading serial numbers like '1.', '2.' from 'name', and keep item specs like '(A5)' intact.\n"
+        "   - CRITICAL: NEVER include GST, CGST, SGST, IGST, VAT, Tax, Sub Total, Subtotal, Total, Grand Total, Discount, Shipping, Freight, Handling, or Labour inside 'products'! Put those ONLY in subtotal, tax_amount, total_amount, or extra_fields.\n\n"
         "JSON KEYS REQUIRED:\n"
         "invoice_number, invoice_date, seller_name, seller_address, buyer_name, buyer_address, "
-        "currency, subtotal, tax_amount, total_amount, gross_weight_kg, hs_code, origin_country, destination_country, "
-        "products, extra_fields (object for any remaining distinct attributes like Job Ref, Labour, GST, Amount in Words).\n\n"
+        "currency, subtotal, tax_amount, total_amount, gross_weight_kg, origin_country, destination_country, "
+        "products, extra_fields (object for remaining attributes like GSTIN, Phone, Amount in Words).\n\n"
         f"SPATIAL DOCUMENT LINES:\n{snippet}\n\n"
         "Return ONLY valid JSON:"
     )
 
     reply = await call_qwen_chat(
         [{"role": "user", "content": prompt}],
-        timeout_sec=22.0,
-        num_predict=700,
+        timeout_sec=8.0,
+        num_predict=450,
         temperature=0.05,
     )
     if not reply:
@@ -687,8 +1295,9 @@ async def extract_document(file: UploadFile = File(...)):
     tabular_rows: List[Dict[str, str]] = []
     bounding_boxes: List[Dict[str, Any]] = []
     raw_lines: List[str] = []
+    spatial_rows: List[List[Dict[str, Any]]] = []
     ocr_confidences: List[float] = []
-    engine_label = "Two-Pass Spatial RapidOCR + Qwen-2.5 Extractor"
+    engine_label = "Three-Pass Spatial RapidOCR + Qwen-2.5 Extractor"
 
     # Only pull invoice number from filename if it is NOT a screenshot/media timestamp
     stem_inv = ""
@@ -706,6 +1315,7 @@ async def extract_document(file: UploadFile = File(...)):
         "buyer_address": "",
         "currency": "",
         "subtotal": 0.0,
+        "tax_amount": 0.0,
         "total_amount": 0.0,
         "gross_weight": 0.0,
         "quantity": 0,
@@ -715,6 +1325,18 @@ async def extract_document(file: UploadFile = File(...)):
         "destination_country": "",
     }
     products_list: List[Dict[str, Any]] = []
+
+    def _pick_row_amount(row_dict: Dict[str, Any]) -> Optional[float]:
+        for kw_group in (["total_amount", "totalamount", "line_total", "linetotal", "amount", "total"], ["price", "value"]):
+            for k, v in row_dict.items():
+                kl = k.lower().strip()
+                if "unit" in kl and "total" not in kl and "amount" not in kl:
+                    continue
+                if any(t in kl for t in kw_group):
+                    val = parse_number(v)
+                    if val is not None:
+                        return val
+        return None
 
     try:
         if ext in {".csv", ".tsv"}:
@@ -728,19 +1350,21 @@ async def extract_document(file: UploadFile = File(...)):
                     row_dict = {headers[i]: r[i].strip() for i in range(min(len(headers), len(r))) if headers[i]}
                     if row_dict:
                         tabular_rows.append(row_dict)
-                        # Build multi-product entries from CSV rows if item/description present
-                        p_desc = next((v for k, v in row_dict.items() if any(t in k.lower() for t in ["desc", "item", "product", "goods"])), "")
-                        p_amt = next((parse_number(v) for k, v in row_dict.items() if any(t in k.lower() for t in ["total", "amount", "price", "value"])), None)
+                        p_desc = next((v for k, v in row_dict.items() if any(t in k.lower() for t in ["desc", "item", "product", "goods", "commodity"])), "")
+                        p_desc_clean = re.sub(r"^#?\d{1,2}[.)]\s+(?=[A-Za-z])", "", p_desc).strip()
+                        p_amt = _pick_row_amount(row_dict)
                         p_qty = next((parse_number(v) for k, v in row_dict.items() if any(t in k.lower() for t in ["qty", "quantity", "units"])), None)
+                        p_rate = next((v.strip() for k, v in row_dict.items() if any(t in k.lower() for t in ["unitprice", "unit_price", "rate"])), "")
                         p_curr = next((v.strip().upper() for k, v in row_dict.items() if "curr" in k.lower()), "")
-                        if p_desc:
+                        if p_desc_clean and not is_non_product_line(p_desc_clean):
+                            q_val = p_qty or 1
                             products_list.append({
                                 "productIndex": len(products_list) + 1,
-                                "description": p_desc,
-                                "quantity": p_qty or 1,
-                                "quantityText": str(int(p_qty)) if p_qty else "1",
-                                "rate": "",
-                                "unitPrice": round((p_amt or 0) / (p_qty or 1), 2),
+                                "description": p_desc_clean,
+                                "quantity": q_val,
+                                "quantityText": str(int(q_val)) if float(q_val).is_integer() else str(q_val),
+                                "rate": p_rate,
+                                "unitPrice": round((parse_number(p_rate) or ((p_amt or 0) / q_val)), 2),
                                 "totalPrice": round(p_amt or 0, 2),
                                 "currency": p_curr,
                             })
@@ -749,11 +1373,10 @@ async def extract_document(file: UploadFile = File(...)):
                         if v:
                             all_fields[k] = v
                             map_kv_into_core(k, v, core)
-                    if len(tabular_rows) > 1 and core["total_amount"] > 0 and len(products_list) > 1:
-                        # Sum total across CSV product rows if rows represent individual items on one invoice
-                        sum_amt = sum(p["totalPrice"] for p in products_list)
+                    if len(tabular_rows) > 1 and len(products_list) > 1:
+                        sum_amt = round(sum(p["totalPrice"] for p in products_list), 2)
                         if sum_amt > core["total_amount"]:
-                            core["total_amount"] = round(sum_amt, 2)
+                            core["total_amount"] = sum_amt
             raw_lines = text.splitlines()
             engine_label = "Dynamic CSV/TSV + Qwen Schema-less Parser"
 
@@ -777,60 +1400,139 @@ async def extract_document(file: UploadFile = File(...)):
             ws = wb.active
             rows = [[str(c).strip() if c is not None else "" for c in row] for row in ws.iter_rows(values_only=True)]
             rows = [r for r in rows if any(r)]
-            if len(rows) >= 2:
+            _xlsx_hdr_kws = ("invoice", "seller", "buyer", "consignee", "exporter", "importer", "item", "desc", "product", "goods", "qty", "quantity", "amount", "total", "currency", "origin", "destination")
+            header_hits = sum(1 for cell in (rows[0] if rows else []) if any(kw in cell.lower() for kw in _xlsx_hdr_kws))
+            if len(rows) >= 2 and header_hits >= 3:
                 headers = [h or f"col_{i+1}" for i, h in enumerate(rows[0])]
                 for r in rows[1:51]:
                     row_dict = {headers[i]: r[i] for i in range(min(len(headers), len(r))) if r[i]}
                     if row_dict:
                         tabular_rows.append(row_dict)
+                        p_desc = next((v for k, v in row_dict.items() if any(t in k.lower() for t in ["desc", "item", "product", "goods", "commodity"])), "")
+                        p_desc_clean = re.sub(r"^#?\d{1,2}[.)]\s+(?=[A-Za-z])", "", p_desc).strip()
+                        p_amt = _pick_row_amount(row_dict)
+                        p_qty = next((parse_number(v) for k, v in row_dict.items() if any(t in k.lower() for t in ["qty", "quantity", "units"])), None)
+                        p_rate = next((v.strip() for k, v in row_dict.items() if any(t in k.lower() for t in ["unitprice", "unit_price", "rate"])), "")
+                        p_curr = next((v.strip().upper() for k, v in row_dict.items() if "curr" in k.lower()), "")
+                        if p_desc_clean and not is_non_product_line(p_desc_clean) and (p_amt is not None and p_amt > 0):
+                            q_val = p_qty or 1
+                            products_list.append({
+                                "productIndex": len(products_list) + 1,
+                                "description": p_desc_clean,
+                                "quantity": q_val,
+                                "quantityText": str(int(q_val)) if float(q_val).is_integer() else str(q_val),
+                                "rate": p_rate,
+                                "unitPrice": round((parse_number(p_rate) or (p_amt / q_val)), 2),
+                                "totalPrice": round(p_amt, 2),
+                                "currency": p_curr,
+                            })
                 if tabular_rows:
                     for k, v in tabular_rows[0].items():
                         all_fields[k] = v
                         map_kv_into_core(k, v, core)
+                    if len(tabular_rows) > 1 and len(products_list) > 1:
+                        sum_amt = round(sum(p["totalPrice"] for p in products_list), 2)
+                        if sum_amt > core["total_amount"]:
+                            core["total_amount"] = sum_amt
             raw_lines = [" | ".join(c for c in r if c) for r in rows]
             engine_label = "OpenPyXL Excel + Qwen Schema-less Parser"
 
         elif ext == ".docx":
             doc_obj = docx.Document(io.BytesIO(raw_bytes))
             for p in doc_obj.paragraphs:
-                if p.text.strip():
-                    raw_lines.append(p.text.strip())
+                for sub_ln in p.text.splitlines():
+                    if sub_ln.strip():
+                        raw_lines.append(sub_ln.strip())
             for tbl in doc_obj.tables:
                 for r in tbl.rows:
                     cells = [c.text.strip() for c in r.cells if c.text.strip()]
                     if len(cells) == 2:
-                        raw_lines.append(f"{cells[0]}: {cells[1]}")
+                        c0_low = cells[0].lower().rstrip(": ")
+                        if "\n" in cells[1] and c0_low in {"bill to", "billed to", "ship to", "sold to", "buyer", "consignee", "seller", "exporter", "shipper"}:
+                            raw_lines.append(f"{cells[0].rstrip(':')}:")
+                            for sub_ln in cells[1].splitlines():
+                                if sub_ln.strip():
+                                    raw_lines.append(sub_ln.strip())
+                        elif "\n" not in cells[0] and "\n" not in cells[1]:
+                            raw_lines.append(f"{cells[0]}: {cells[1]}")
+                        else:
+                            raw_lines.append(" | ".join(re.sub(r"\s+", " ", c) for c in cells))
                     elif cells:
-                        raw_lines.append(" | ".join(cells))
+                        raw_lines.append(" | ".join(re.sub(r"\s+", " ", c) for c in cells))
             engine_label = "Word DOCX + Qwen-2.5 Extractor"
 
         elif ext == ".pdf":
             pdf = pymupdf.open(stream=raw_bytes, filetype="pdf")
             for page_idx in range(min(len(pdf), 5)):
                 page = pdf[page_idx]
-                txt = page.get_text("text") or ""
-                page_lines = [ln.strip() for ln in txt.splitlines() if ln.strip()]
-                if page_lines:
-                    raw_lines.extend(page_lines)
-                elif ocr_engine is not None:
-                    pix = page.get_pixmap(dpi=200)
-                    img_rgb = np.frombuffer(pix.samples, dtype=np.uint8).reshape(pix.height, pix.width, pix.n)
-                    img_bgr = cv2.cvtColor(img_rgb[:, :, :3], cv2.COLOR_RGB2BGR)
-                    s_lines, s_boxes, s_confs = run_spatial_ocr(img_bgr)
-                    raw_lines.extend(s_lines)
-                    bounding_boxes.extend(s_boxes)
-                    ocr_confidences.extend(s_confs)
-            engine_label = "PyMuPDF + Two-Pass Spatial RapidOCR + Qwen-2.5"
+                words = page.get_text("words") or []
+                if words:
+                    pdf_rows: List[List[Dict[str, Any]]] = []
+                    word_items = [
+                        {
+                            "x": float(wd[0]),
+                            "y": float(wd[1]),
+                            "cx": (float(wd[0]) + float(wd[2])) / 2.0,
+                            "cy": (float(wd[1]) + float(wd[3])) / 2.0,
+                            "bw": float(wd[2]) - float(wd[0]),
+                            "bh": float(wd[3]) - float(wd[1]),
+                            "text": str(wd[4]).strip(),
+                            "conf": 0.99,
+                        }
+                        for wd in words if str(wd[4]).strip()
+                    ]
+                    word_items.sort(key=lambda d: d["cy"])
+                    for wi in word_items:
+                        if pdf_rows:
+                            ref_y = sum(r["cy"] for r in pdf_rows[-1]) / len(pdf_rows[-1])
+                            ref_h = max(r["bh"] for r in pdf_rows[-1])
+                            if abs(wi["cy"] - ref_y) <= max(3.5, ref_h * 0.48):
+                                pdf_rows[-1].append(wi)
+                                continue
+                        pdf_rows.append([wi])
+
+                    for pr in pdf_rows:
+                        pr.sort(key=lambda d: d["x"])
+                        # Merge tokens close horizontally (< gap threshold) into logical table/field segments
+                        merged_cells: List[Dict[str, Any]] = []
+                        for tok in pr:
+                            gap_tol = max(6.0, tok["bh"] * 0.85)
+                            if merged_cells and (tok["x"] - (merged_cells[-1]["x"] + merged_cells[-1]["bw"])) <= gap_tol:
+                                prev = merged_cells[-1]
+                                prev["text"] = f"{prev['text']} {tok['text']}"
+                                right_edge = tok["x"] + tok["bw"]
+                                prev["bw"] = right_edge - prev["x"]
+                                prev["cx"] = prev["x"] + prev["bw"] / 2.0
+                            else:
+                                merged_cells.append(dict(tok))
+                        spatial_rows.append(merged_cells)
+                        raw_lines.append(" | ".join(mc["text"] for mc in merged_cells))
+                else:
+                    txt = page.get_text("text") or ""
+                    page_lines = [ln.strip() for ln in txt.splitlines() if ln.strip()]
+                    if page_lines:
+                        raw_lines.extend(page_lines)
+                    elif ocr_engine is not None:
+                        pix = page.get_pixmap(dpi=200)
+                        img_rgb = np.frombuffer(pix.samples, dtype=np.uint8).reshape(pix.height, pix.width, pix.n)
+                        img_bgr = cv2.cvtColor(img_rgb[:, :, :3], cv2.COLOR_RGB2BGR)
+                        s_lines, s_boxes, s_confs, s_rows = run_spatial_ocr_detailed(img_bgr)
+                        raw_lines.extend(s_lines)
+                        spatial_rows.extend(s_rows)
+                        bounding_boxes.extend(s_boxes)
+                        ocr_confidences.extend(s_confs)
+            engine_label = "PyMuPDF + Spatial RapidOCR + Qwen-2.5"
 
         elif ext in {".png", ".jpg", ".jpeg", ".bmp", ".webp", ".tif", ".tiff"}:
             arr = np.frombuffer(raw_bytes, np.uint8)
             img_bgr = cv2.imdecode(arr, cv2.IMREAD_COLOR)
             if img_bgr is not None:
-                s_lines, s_boxes, s_confs = run_spatial_ocr(img_bgr)
+                s_lines, s_boxes, s_confs, s_rows = run_spatial_ocr_detailed(img_bgr)
                 raw_lines.extend(s_lines)
+                spatial_rows.extend(s_rows)
                 bounding_boxes.extend(s_boxes)
                 ocr_confidences.extend(s_confs)
-            engine_label = "Two-Pass Spatial RapidOCR + Qwen-2.5"
+            engine_label = "Multi-Pass Spatial RapidOCR + Qwen-2.5"
 
         else:
             text = raw_bytes.decode("utf-8", errors="ignore")
@@ -844,30 +1546,34 @@ async def extract_document(file: UploadFile = File(...)):
     if detected_curr:
         core["currency"] = detected_curr
 
-    # Deterministic key:value pass ONLY on explicit ':' or '=' (pair adjacent '|' cells when label ends with ':')
-    if raw_lines and ext not in {".csv", ".tsv", ".xlsx"}:
+    # Deterministic key:value pass ONLY on explicit ':' or '=' (never glue split-column Bill To: | Invoice No: SS-1027)
+    _party_hdr_set = {"bill to", "billed to", "ship to", "sold to", "deliver to", "buyer", "consignee", "customer", "seller", "exporter", "shipper", "from", "to"}
+    if raw_lines and ext not in {".csv", ".tsv"} and not (ext == ".xlsx" and tabular_rows):
         for ln in raw_lines:
             segments = [seg.strip() for seg in ln.split("|") if seg.strip()]
             idx_s = 0
             while idx_s < len(segments):
                 seg = segments[idx_s]
-                # If cell is "Total:" or "SubTotal:" and next cell holds the value, join them
-                if seg.endswith(":") and idx_s + 1 < len(segments):
-                    seg = f"{seg} {segments[idx_s + 1]}"
+                seg_key_clean = seg.rstrip(": ").lower()
+                next_seg = segments[idx_s + 1] if idx_s + 1 < len(segments) else ""
+                next_looks_kv = bool(re.match(r"^[A-Za-z][A-Za-z0-9\s().%/_-]{1,28}\s*[:=]", next_seg))
+                if seg.endswith((".", ":")) and next_seg and not next_looks_kv and seg_key_clean not in _party_hdr_set and (seg.endswith(":") or "no" in seg_key_clean):
+                    seg = f"{seg.rstrip('.')} {next_seg}" if seg.endswith(".") else f"{seg} {next_seg}"
                     idx_s += 2
-                elif seg.lower() in {"total", "sub total", "subtotal", "gst (0%)", "gst"} and idx_s + 1 < len(segments):
-                    seg = f"{seg}: {segments[idx_s + 1]}"
+                elif seg.lower() in {"total", "sub total", "subtotal", "gst (18%)", "gst (0%)", "gst", "cgst", "sgst", "igst", "vat", "tax"} and next_seg and not next_looks_kv:
+                    seg = f"{seg}: {next_seg}"
                     idx_s += 2
                 else:
                     idx_s += 1
 
-                # Catch OCR merged invoice number like 'IriceNoFM-520' / 'IrvniceNbFM-520' / 'No. 1347' FIRST
-                m_inv_ocr = re.search(r"(?:invoice|irvoice|irice|irvnice|nvmice)\s*n[ob0]*[:.\s]*([A-Z]{1,4}[-_]?\d+)", seg, re.IGNORECASE)
-                if m_inv_ocr:
-                    core["invoice_number"] = m_inv_ocr.group(1).strip()
-                    continue
-                m_no = re.search(r"\bNo\.?\s*(\d{3,8})\b", seg, re.IGNORECASE)
-                if m_no and not core["invoice_number"]:
+                # Catch OCR merged invoice number like 'IriceNoFM-520' (NEVER extract from 'Date' segments!)
+                if not re.search(r"\bdate\b", seg, re.IGNORECASE):
+                    m_inv_ocr = re.search(r"(?:invoice|irvoice|irice|irvnice|nvmice)\s*n[ob0]*[:.\s]*([A-Z]{1,4}[-_]?\d+)", seg, re.IGNORECASE)
+                    if m_inv_ocr:
+                        core["invoice_number"] = m_inv_ocr.group(1).strip()
+                        continue
+                m_no = re.search(r"\b(?:bill|invoice)?\s*no\.?\s*[:=\s]*(\d{2,8})\b", seg, re.IGNORECASE)
+                if m_no and not core["invoice_number"] and not re.match(r"^[6-9]\d{9}$", m_no.group(1).strip()):
                     core["invoice_number"] = m_no.group(1).strip()
 
                 m = re.match(r"^\s*([A-Za-z][A-Za-z0-9\s().%/_-]{1,35}?)\s*[:=]\s*(.+?)\s*$", seg)
@@ -875,10 +1581,13 @@ async def extract_document(file: UploadFile = File(...)):
                     k = m.group(1).strip()
                     v = m.group(2).strip()
                     low_k = k.lower()
-                    if low_k in {"customer signature", "thank you", "parts", "work carried out", "amount in words"}:
+                    if low_k in {"customer signature", "authorized signatory", "thank you", "parts", "work carried out", "amount in words", "specialist in"}:
                         continue
                     all_fields[k] = v
                     map_kv_into_core(k, v, core)
+
+        # Layout-aware party letterhead + multi-line Bill To / Buyer + SubTotal / GST / Total pass
+        extract_layout_parties_and_totals(raw_lines, spatial_rows, core, all_fields)
 
         # Extract multi-line sections deterministically (e.g. Work carried out, Amount in Words)
         capture_mode = None
@@ -899,7 +1608,7 @@ async def extract_document(file: UploadFile = File(...)):
                 if after:
                     captured_words.append(after)
                 continue
-            elif any(stop in low_ln for stop in ["parts:", "s.no", "item ", "sub total", "subtotal", "thank you", "customer signature", "labour:"]):
+            elif any(stop in low_ln for stop in ["parts:", "s.no", "item ", "sub total", "subtotal", "thank you", "customer signature", "authorized signatory", "labour:"]):
                 capture_mode = None
                 continue
             if capture_mode == "work" and plain_ln:
@@ -914,18 +1623,21 @@ async def extract_document(file: UploadFile = File(...)):
 
     # Run deterministic spatial table extraction first so exact column prices/quantities are preserved
     det_products: List[Dict[str, Any]] = []
-    if raw_lines and ext not in {".csv", ".tsv", ".xlsx"}:
+    if raw_lines and ext not in {".csv", ".tsv"} and not (ext == ".xlsx" and tabular_rows):
         det_products = extract_products_deterministic(raw_lines, core["currency"])
 
-    # Autonomous Qwen structured extraction on spatial rows (for images, PDFs, DOCX, or freeform text)
-    if raw_lines and (
+    # Fast Qwen gating: ONLY invoke LLM when deterministic parser has genuine gaps (keeps extraction ~1.5-5s!)
+    det_buyer_only_complete = bool(core["buyer_name"] and core["total_amount"] > 0 and (det_products or products_list) and core["invoice_number"])
+    det_complete = bool((core["seller_name"] and core["total_amount"] > 0 and (det_products or products_list) and (core["buyer_name"] or core["invoice_number"])) or det_buyer_only_complete)
+    if raw_lines and not det_complete and (
         ext in {".png", ".jpg", ".jpeg", ".bmp", ".webp", ".tif", ".tiff", ".pdf", ".docx"}
+        or (ext == ".xlsx" and not tabular_rows)
         or len(all_fields) < 3
     ):
         qwen_json = await qwen_extract_unstructured(full_raw_text)
         if qwen_json:
             q_curr = qwen_json.get("currency")
-            best_curr = detect_currency_from_text(full_raw_text, str(q_curr) if q_curr else None)
+            best_curr = detect_currency_from_text(full_raw_text, str(q_curr) if q_curr else None, structured_hint=False)
             if best_curr:
                 core["currency"] = best_curr
 
@@ -937,6 +1649,7 @@ async def extract_document(file: UploadFile = File(...)):
                     return False
                 return any(t in raw_low for t in tokens)
 
+            det_had_buyer = bool(core["buyer_name"])
             for qk, ck in [
                 ("invoice_number", "invoice_number"),
                 ("invoice_date", "invoice_date"),
@@ -947,14 +1660,22 @@ async def extract_document(file: UploadFile = File(...)):
             ]:
                 val = qwen_json.get(qk)
                 if val and isinstance(val, str) and val.strip() and val.lower() not in {"null", "none", "n/a", "missing", "unspecified"}:
+                    if ck in {"seller_name", "seller_address"} and det_had_buyer:
+                        # Never let Qwen mirror deterministic Customer/Buyer into Seller
+                        b_ref = (core["buyer_name"] + " " + core["buyer_address"]).lower()
+                        if any(tok in b_ref for tok in re.split(r"\W+", val.lower()) if len(tok) >= 4):
+                            continue
                     if not core[ck]:
                         core[ck] = val.strip()
 
-            # Clean OCR prefix from invoice number if LLM echoed 'IrvniceNbFM-520'
+            # Clean OCR prefix from invoice number and reject phone numbers falsely returned by Qwen
             if core["invoice_number"]:
-                m_clean_inv = re.search(r"([A-Z]{1,4}-\d{2,8})$", core["invoice_number"])
-                if m_clean_inv and len(core["invoice_number"]) > len(m_clean_inv.group(1)) + 3:
-                    core["invoice_number"] = m_clean_inv.group(1)
+                if re.search(r"\d{9,11}", core["invoice_number"]):
+                    core["invoice_number"] = ""
+                else:
+                    m_clean_inv = re.search(r"([A-Z]{1,4}-\d{2,8})$", core["invoice_number"])
+                    if m_clean_inv and len(core["invoice_number"]) > len(m_clean_inv.group(1)) + 3:
+                        core["invoice_number"] = m_clean_inv.group(1)
 
             for strict_k in ("origin_country", "destination_country", "hs_code"):
                 val = qwen_json.get(strict_k)
@@ -962,7 +1683,7 @@ async def extract_document(file: UploadFile = File(...)):
                     if is_grounded(val.strip()):
                         core[strict_k] = val.strip()
 
-            for qnum, cnum in [("subtotal", "subtotal"), ("total_amount", "total_amount"), ("gross_weight_kg", "gross_weight")]:
+            for qnum, cnum in [("subtotal", "subtotal"), ("tax_amount", "tax_amount"), ("total_amount", "total_amount"), ("gross_weight_kg", "gross_weight")]:
                 val = qwen_json.get(qnum)
                 parsed_n = parse_number(val)
                 if parsed_n is not None and parsed_n > 0 and not core[cnum]:
@@ -971,15 +1692,19 @@ async def extract_document(file: UploadFile = File(...)):
                     if int_tok in full_raw_text or any(str(int(parsed_n)) in ln for ln in raw_lines):
                         core[cnum] = parsed_n
 
-            # Multi-product merge: combine Qwen cleaned names with deterministic spatial amounts & quantities
+            # Multi-product merge: combine Qwen cleaned names with deterministic spatial amounts & quantities, strictly excluding GST/Total rows
             q_prods = qwen_json.get("products")
             if isinstance(q_prods, list) and not products_list:
-                for idx_p, item in enumerate(q_prods):
+                filtered_q = []
+                for item in q_prods:
                     if not isinstance(item, dict):
                         continue
-                    pname = str(item.get("name") or "").strip()
-                    if not pname or pname.lower() in {"null", "none", "total", "subtotal", "gst", "tax"}:
+                    pname = re.sub(r"^#?\d{1,2}[.)]\s+(?=[A-Za-z])", "", str(item.get("name") or "").strip()).strip()
+                    if not pname or pname.lower() in {"null", "none"} or is_non_product_line(pname):
                         continue
+                    filtered_q.append((pname, item))
+
+                for idx_p, (pname, item) in enumerate(filtered_q):
                     det_match = det_products[idx_p] if idx_p < len(det_products) else None
                     p_amt = parse_number(item.get("amount")) or 0.0
                     p_rate = str(item.get("rate") or "").strip()
@@ -991,6 +1716,8 @@ async def extract_document(file: UploadFile = File(...)):
                         p_amt = parse_number(p_rate) or 0.0
 
                     if det_match:
+                        if len(det_match["description"]) > len(pname) and det_match["description"].lower().startswith(pname.lower()):
+                            pname = det_match["description"]
                         if not p_qty_txt or p_qty_txt.lower() in {"null", "none"} or "/" in p_qty_txt or parse_number(p_qty_txt) == p_amt or (parse_number(p_qty_txt) == parse_number(det_match.get("rate"))):
                             p_qty_txt = det_match.get("quantityText") or "1"
                         if det_match.get("rate") and (not p_rate or p_rate.lower() in {"null", "none"}):
@@ -1020,47 +1747,112 @@ async def extract_document(file: UploadFile = File(...)):
                         continue
                     all_fields.setdefault(ek_str, ev_str)
 
-    # Deterministic spatial table fallback if Qwen returned empty products (or captured fewer than det_products)
-    if (not products_list or len(det_products) > len(products_list)) and det_products:
-        products_list = det_products
+    # Deterministic spatial table preference when Qwen missed products or lost exact subtotal alignment
+    if det_products:
+        det_sum = round(sum(p["totalPrice"] for p in det_products), 2)
+        q_sum = round(sum(p["totalPrice"] for p in products_list), 2) if products_list else 0.0
+        sub_target = core["subtotal"] or core["total_amount"]
+        if (
+            not products_list
+            or len(det_products) > len(products_list)
+            or (sub_target > 0 and abs(det_sum - sub_target) < 1.0 and abs(q_sum - sub_target) > 1.0)
+        ):
+            products_list = det_products
 
-    # Guarantee every product carries the resolved document currency
-    for p in products_list:
+    # Final universal guard: never allow GST / Sub Total / Total / fees in products_list
+    products_list = [p for p in products_list if not is_non_product_line(p.get("description", ""))]
+    for new_i, p in enumerate(products_list, start=1):
+        p["productIndex"] = new_i
         if core["currency"] and not p.get("currency"):
             p["currency"] = core["currency"]
 
-    # Smart Party Role Disambiguation:
-    has_customer_label = bool(re.search(r"\b(customer\s*name|buyer|consignee|bill\s*to|ship\s*to)\b", full_raw_text, re.IGNORECASE))
+    # Smart Party Role Disambiguation (keep letterhead Seller intact when Customer/Bill To/To:/M/s. also exists!)
+    if core["seller_name"] and (
+        re.match(r"^(?:customer\s*name|buyer|bill\s*to|ship\s*to|sold\s*to|address|jobsheet|job\s*sheet|invoice|tax\s*invoice)\b", core["seller_name"], re.IGNORECASE)
+    ):
+        core["seller_name"] = ""
+        if core["seller_address"] and re.search(r"\b(?:customer\s*name|address)\b", core["seller_address"], re.IGNORECASE):
+            core["seller_address"] = ""
+    has_customer_label = bool(re.search(r"\b(customer\s*name|buyer|consignee|bill\s*to|ship\s*to|sold\s*to|billed\s*to|m/?s\.{1,2})\b|(?:^|\n|\|)\s*to\s*:", full_raw_text, re.IGNORECASE))
     if has_customer_label:
         if core["seller_name"] and core["buyer_name"] and core["seller_name"].lower() == core["buyer_name"].lower():
-            core["seller_name"] = ""
+            core["buyer_name"] = ""
         if core["seller_address"] and core["buyer_address"] and core["seller_address"].lower() == core["buyer_address"].lower():
-            core["seller_address"] = ""
-        if not core["seller_name"] and core["seller_address"] and not core["buyer_address"]:
-            core["buyer_address"] = core["seller_address"]
-            core["seller_address"] = ""
+            core["buyer_address"] = ""
+        if core["buyer_name"] and (core["buyer_name"].lower().startswith("invoice") or len(core["buyer_name"].strip()) <= 2):
+            core["buyer_name"] = ""
     else:
-        # Receipt / store bill with NO customer label: top business name + address belong to Seller, NOT Buyer!
         if not core["seller_name"] and raw_lines:
-            first_line = raw_lines[0].split("|")[0].strip()
-            if first_line and len(first_line.split()) <= 4 and first_line.lower() not in {"invoice", "commercial invoice", "job sheet", "receipt", "tax invoice"}:
+            first_line = _clean_party_meta_text(raw_lines[0].split("|")[0].strip(), all_fields, "seller")
+            if first_line and len(first_line.split()) <= 5 and first_line.lower() not in {"invoice", "commercial invoice", "job sheet", "receipt", "tax invoice"}:
                 core["seller_name"] = first_line
         if not core["seller_address"] and core["buyer_address"]:
             core["seller_address"] = core["buyer_address"]
             core["buyer_address"] = ""
         if core["buyer_name"] and ("better choices" in core["buyer_name"].lower() or core["buyer_name"].lower() == core["seller_name"].lower()):
             core["buyer_name"] = ""
+    # Block phone numbers or seller-echoed names from appearing as invoice_number or buyer_name
+    if core["invoice_number"] and re.search(r"\d{9,11}", core["invoice_number"]):
+        core["invoice_number"] = ""
+    if core["seller_name"] and core["buyer_name"]:
+        s_toks = {t for t in re.split(r"\W+", core["seller_name"].lower()) if len(t) >= 3}
+        b_toks = {t for t in re.split(r"\W+", core["buyer_name"].lower()) if len(t) >= 3}
+        if s_toks and b_toks and (s_toks == b_toks or len(s_toks & b_toks) >= max(1, min(len(s_toks), len(b_toks)))):
+            core["buyer_name"] = ""
+            if core["seller_address"] and core["buyer_address"] and core["buyer_address"].lower() in core["seller_address"].lower():
+                core["buyer_address"] = ""
 
-    # Clean leaked metadata tokens (e.g. 'Date: 24/5/24', 'Job Ref: ...') out of address fields
+    # Clean leaked metadata tokens and restore proper word spacing across party & description fields
+    for txt_k in ("seller_name", "seller_address", "buyer_name", "buyer_address", "description"):
+        if core[txt_k]:
+            core[txt_k] = normalize_ocr_spacing(core[txt_k])
     for addr_k in ("buyer_address", "seller_address"):
         if core[addr_k]:
             cleaned_addr = re.sub(r",?\s*\bDate\s*[:=]?\s*\d{1,4}[/-]\d{1,2}[/-]\d{1,4}\b", "", core[addr_k], flags=re.IGNORECASE)
             cleaned_addr = re.sub(r",?\s*\bJob\s*Ref\s*[:=]?\s*[^,\n]+", "", cleaned_addr, flags=re.IGNORECASE)
             cleaned_addr = re.sub(r"\s*,\s*,+", ", ", cleaned_addr)
             core[addr_k] = re.sub(r"\s{2,}", " ", cleaned_addr).strip(" ,")
+            if re.match(r"^invoice\s*date\b", core[addr_k], re.IGNORECASE):
+                core[addr_k] = ""
 
-    # Repair dropped decimal point in OCR totals (e.g. '326.00' read as '32600')
-    prod_sum = sum(p["totalPrice"] for p in products_list) if products_list else 0.0
+    # Repair handwritten Indian Rupee '/=' / '=0' / '=00' OCR digit-append (e.g. '219804' + '3234510' -> '21980' + '32345')
+    prod_sum = round(sum(p["totalPrice"] for p in products_list), 2) if products_list else 0.0
+    if core["currency"] == "INR" and core["total_amount"] >= 100000 and products_list:
+        tot_int_str = str(int(round(core["total_amount"])))
+        cand_tots = []
+        if tot_int_str.endswith(("10", "40", "70", "00")) and len(tot_int_str) >= 7:
+            cand_tots.append(float(int(tot_int_str) // 100))
+        if tot_int_str.endswith(("0", "4", "1", "7")):
+            cand_tots.append(float(int(tot_int_str) // 10))
+        tax_est = core.get("tax_amount", 0.0)
+        for cand_tot in cand_tots:
+            if abs((prod_sum + tax_est) - core["total_amount"]) <= core["total_amount"] * 0.12:
+                break
+            adj_sum = 0.0
+            changed_any = False
+            adj_vals: List[float] = []
+            for p in products_list:
+                pv = p["totalPrice"]
+                pv_str = str(int(round(pv)))
+                if pv >= 50000 and pv > cand_tot and pv_str.endswith(("4", "1", "7", "0")):
+                    nv = float(int(pv_str) // 10)
+                    adj_vals.append(nv)
+                    adj_sum += nv
+                    changed_any = True
+                else:
+                    adj_vals.append(pv)
+                    adj_sum += pv
+            if changed_any and (
+                abs((adj_sum + tax_est) - cand_tot) <= max(150.0, cand_tot * 0.025)
+                or abs((adj_sum + tax_est * 2.0) - cand_tot) <= max(150.0, cand_tot * 0.025)
+            ):
+                for idx_a, p in enumerate(products_list):
+                    if p["totalPrice"] != adj_vals[idx_a]:
+                        p["totalPrice"] = round(adj_vals[idx_a], 2)
+                        p["unitPrice"] = round(p["totalPrice"] / (p["quantity"] or 1.0), 2)
+                core["total_amount"] = cand_tot
+                prod_sum = round(sum(p["totalPrice"] for p in products_list), 2)
+                break
     if core["total_amount"] > 0:
         if core["subtotal"] > 0 and abs(core["total_amount"] - core["subtotal"] * 100) < 5:
             core["total_amount"] = core["subtotal"]
@@ -1073,16 +1865,35 @@ async def extract_document(file: UploadFile = File(...)):
         if cand_total and prod_sum > 0 and cand_total >= prod_sum and cand_total < prod_sum * 4:
             core["total_amount"] = cand_total
 
-    # Compute aggregate description & quantity from products_list
+    # Guard against clipped Total (e.g. 'Total | 226' when item sum is much higher like 2,500+)
+    if products_list and core["total_amount"] > 0 and prod_sum > core["total_amount"] * 2.0 and core["tax_amount"] <= 0:
+        core["total_amount"] = prod_sum
+
+    # Synthesize single line-item entry if document had explicit Description + Total (like KV .txt files)
+    if not products_list and core["description"] and not is_non_product_line(core["description"]) and core["total_amount"] > 0:
+        q_val = core["quantity"] if core["quantity"] > 0 else 1
+        amt_val = core["subtotal"] if core["subtotal"] > 0 else core["total_amount"]
+        products_list.append({
+            "productIndex": 1,
+            "description": core["description"],
+            "quantity": q_val,
+            "quantityText": str(q_val),
+            "rate": "",
+            "unitPrice": round(amt_val / q_val, 2) if q_val > 0 else round(amt_val, 2),
+            "totalPrice": round(amt_val, 2),
+            "currency": core["currency"],
+        })
+
+    # Compute aggregate description, quantity, subtotal & grand total cleanly
     if products_list:
         if not core["description"]:
             core["description"] = ", ".join(p["description"] for p in products_list)
         if core["quantity"] <= 0:
             core["quantity"] = len(products_list)
-        if core["total_amount"] <= 0:
-            core["total_amount"] = round(sum(p["totalPrice"] for p in products_list), 2)
         if core["subtotal"] <= 0:
-            core["subtotal"] = round(sum(p["totalPrice"] for p in products_list), 2)
+            core["subtotal"] = prod_sum
+        if core["total_amount"] <= 0:
+            core["total_amount"] = round(core["subtotal"] + core.get("tax_amount", 0.0), 2)
 
     if not core["invoice_number"] and stem_inv:
         core["invoice_number"] = stem_inv
@@ -1103,6 +1914,10 @@ async def extract_document(file: UploadFile = File(...)):
         canonical_fields["buyer_address"] = core["buyer_address"]
     if core["currency"]:
         canonical_fields["currency"] = core["currency"]
+    if core["subtotal"] > 0 and core["subtotal"] != core["total_amount"]:
+        canonical_fields["subtotal"] = format_money(core["subtotal"], core["currency"])
+    if core.get("tax_amount", 0.0) > 0:
+        canonical_fields["tax_amount"] = format_money(core["tax_amount"], core["currency"])
     if core["total_amount"] > 0:
         canonical_fields["total_amount"] = format_money(core["total_amount"], core["currency"])
     if core["gross_weight"] > 0:
@@ -1123,13 +1938,14 @@ async def extract_document(file: UploadFile = File(...)):
 
     # Merge clean remaining custom attributes (skip corrupted or normalized duplicates of canonical keys)
     seen_norm = {re.sub(r"[^a-z0-9]", "", ck.lower()) for ck in canonical_fields}
-    seen_norm.update({"date", "invoicedate", "invoiceno", "invoicenumber", "customername", "address", "irvoice", "nvmice"})
+    seen_norm.update({"date", "invoicedate", "invoiceno", "invoicenumber", "customername", "address", "irvoice", "nvmice", "total", "subtotal", "taxgst", "billto", "shipto"})
     for k, v in all_fields.items():
         kl = k.lower()
         k_norm = re.sub(r"[^a-z0-9]", "", kl)
         if not k_norm or k_norm in seen_norm:
             continue
-        if any(skip in kl for skip in ["irvoice", "nvmice", "seller", "buyer", "customer", "address", "total_amount", "invoice_date", "invoice_number", "hs_code", "origin_country", "destination_country"]):
+        is_party_contact = any(t in kl for t in ["phone", "gstin", "email", "tin", "pan"])
+        if not is_party_contact and any(skip in kl for skip in ["irvoice", "nvmice", "seller", "buyer", "customer", "address", "total_amount", "invoice_date", "invoice_number", "hs_code", "origin_country", "destination_country", "gst (", "cgst", "sgst", "igst"]) or k.startswith("_"):
             continue
         if core["invoice_date"] and v.strip() == core["invoice_date"].strip() and "date" in kl:
             continue
@@ -1189,6 +2005,7 @@ async def extract_document(file: UploadFile = File(...)):
             "buyerAddress": core["buyer_address"] or None,
             "currency": core["currency"] or "",
             "subtotal": core["subtotal"] if core["subtotal"] > 0 else core["total_amount"],
+            "taxAmount": round(core.get("tax_amount", 0.0), 2),
             "totalAmount": core["total_amount"],
             "grossWeightKg": core["gross_weight"],
             "totalQuantity": core["quantity"],
