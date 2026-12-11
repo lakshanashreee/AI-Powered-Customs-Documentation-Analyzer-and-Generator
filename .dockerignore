@@ -1,0 +1,16 @@
+**/node_modules
+**/bin
+**/obj
+ai_service/.venv
+ai_service/.pip_cache
+ai_service/__pycache__
+**/__pycache__
+**/*.pyc
+**/Data/*.db
+**/Data/*.db-shm
+**/Data/*.db-wal
+frontend/dist
+.git
+*.log
+temp_dataset
+dataset.zip

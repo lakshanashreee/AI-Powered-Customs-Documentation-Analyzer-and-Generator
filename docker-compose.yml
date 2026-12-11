@@ -1,0 +1,97 @@
+services:
+  ollama:
+    image: ollama/ollama:latest
+    container_name: crossborder-ollama
+    restart: unless-stopped
+    volumes:
+      - ollama_data:/root/.ollama
+    healthcheck:
+      test: ["CMD-SHELL", "ollama list >/dev/null 2>&1 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+
+  ollama-init:
+    image: ollama/ollama:latest
+    container_name: crossborder-ollama-init
+    restart: "no"
+    depends_on:
+      ollama:
+        condition: service_healthy
+    environment:
+      - OLLAMA_HOST=http://ollama:11434
+    volumes:
+      - ./ai_service/Modelfile.crossborder:/Modelfile.crossborder:ro
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        echo "Pulling qwen2.5:1.5b..."
+        ollama pull qwen2.5:1.5b
+        echo "Creating custom crossborder-qwen model..."
+        tr -d '\r' < /Modelfile.crossborder > /tmp/Modelfile.crossborder
+        ollama create crossborder-qwen -f /tmp/Modelfile.crossborder
+        echo "Ollama model setup complete."
+
+  ai-service:
+    build:
+      context: ./ai_service
+      dockerfile: Dockerfile
+    container_name: crossborder-ai
+    restart: unless-stopped
+    depends_on:
+      ollama-init:
+        condition: service_completed_successfully
+    environment:
+      - OLLAMA_URL=http://ollama:11434
+      - QWEN_MODEL=crossborder-qwen
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8000/health >/dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+  backend:
+    build:
+      context: ./backend/CrossBorderReady.Api
+      dockerfile: Dockerfile
+    container_name: crossborder-backend
+    restart: unless-stopped
+    depends_on:
+      ai-service:
+        condition: service_healthy
+    environment:
+      - ASPNETCORE_URLS=http://+:5000
+      - CROSSBORDER_DB_PATH=/app/data/crossborder.db
+      - AiServices__PaddleOcrEndpoint=http://ai-service:8000/ocr
+      - AiServices__QwenModelEndpoint=http://ai-service:8000/qwen/analyze
+      - AiServices__QwenChatEndpoint=http://ai-service:8000/qwen/chat
+      - AiServices__OllamaEndpoint=http://ollama:11434/api/chat
+      - AiServices__OllamaModel=crossborder-qwen
+    volumes:
+      - backend_data:/app/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:5000/api/health >/dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        VITE_API_BASE_URL: /api
+    container_name: crossborder-frontend
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "80:80"
+
+volumes:
+  ollama_data:
+  backend_data:

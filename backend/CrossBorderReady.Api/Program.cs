@@ -14,8 +14,11 @@ builder.Configuration.AddJsonFile(
     optional: true,
     reloadOnChange: true);
 
-// Explicitly bind to port 5000 on localhost
-builder.WebHost.UseUrls("http://localhost:5000");
+// Explicitly bind to port 5000 on localhost locally, or allow ASPNETCORE_URLS override in containers
+if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("ASPNETCORE_URLS")))
+{
+    builder.WebHost.UseUrls("http://localhost:5000");
+}
 
 // ==========================================
 // 1. Dependency Injection Configuration
