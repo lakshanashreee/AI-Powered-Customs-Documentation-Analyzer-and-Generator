@@ -1,0 +1,27 @@
+# Internal study / architecture docs (kept locally, not pushed)
+DOTNET_ARCHITECTURE_AND_CONCEPTS.md
+FULL_PROJECT_ARCHITECTURE_AND_GUIDE.md
+MAKING_OF_THE_PROJECT.md
+
+# .NET build outputs & local SQLite databases
+backend/CrossBorderReady.Api/bin/
+backend/CrossBorderReady.Api/obj/
+backend/CrossBorderReady.Api/Data/*.db
+backend/CrossBorderReady.Api/Data/*.db-shm
+backend/CrossBorderReady.Api/Data/*.db-wal
+
+# Python / AI caches & venv
+ai_service/.venv/
+ai_service/.pip_cache/
+ai_service/__pycache__/
+**/__pycache__/
+*.pyc
+
+# Frontend build & dependencies
+frontend/node_modules/
+frontend/dist/
+
+# Logs & raw archives
+*.log
+temp_dataset/
+dataset.zip
