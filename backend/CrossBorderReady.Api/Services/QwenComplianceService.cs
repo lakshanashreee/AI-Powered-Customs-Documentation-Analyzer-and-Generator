@@ -37,7 +37,7 @@ public class QwenComplianceService : IQwenReasoningService
             try
             {
                 using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-                cts.CancelAfter(TimeSpan.FromSeconds(30));
+                cts.CancelAfter(TimeSpan.FromSeconds(120));
 
                 var requestPayload = new
                 {

@@ -8,11 +8,12 @@ DatabaseInitializer.Initialize();
 
 var builder = WebApplication.CreateBuilder(args);
 
-// Ensure appsettings.json is loaded reliably whether started via `dotnet run` or `dotnet CrossBorderEngine.dll`
+// Ensure appsettings.json is loaded reliably, while allowing environment variables (e.g. Docker Compose) to override it
 builder.Configuration.AddJsonFile(
     Path.Combine(AppContext.BaseDirectory, "appsettings.json"),
     optional: true,
     reloadOnChange: true);
+builder.Configuration.AddEnvironmentVariables();
 
 // Explicitly bind to port 5000 on localhost locally, or allow ASPNETCORE_URLS override in containers
 if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("ASPNETCORE_URLS")))
